@@ -5,6 +5,7 @@ SYNTAX_ERROR_MSG = "ERR syntax error"
 SYNTAX_ERROR_LIMIT_ONLY_WITH_MSG = (
     "ERR syntax error, LIMIT is only supported in combination with either BYSCORE or BYLEX"
 )
+SYNTAX_ERROR_WITHSCORES_BYLEX_MSG = "ERR syntax error, WITHSCORES not supported in combination with BYLEX"
 INVALID_HASH_MSG = "ERR hash value is not an integer"
 NO_SUCH_FIELDSET_MSG = "ERR no such fieldset"
 DUPLICATE_FIELDSET_FIELD_MSG = "ERR duplicate field name in fieldset"

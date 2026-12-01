@@ -1315,6 +1315,33 @@ def test_zrangestore(r: ClientType):
     assert r.zrange("b", 0, -1) == [b"a2"]
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("0", "-1"),
+        ("-inf", "+inf", "BYSCORE"),
+        ("[a", "[b", "BYLEX"),
+    ],
+)
+def test_zrangestore_rejects_withscores(r: ClientType, args: tuple[str, ...]):
+    r.zadd("z", {"a": 0, "b": 0})
+
+    with pytest.raises((redis.ResponseError, valkey.ResponseError), match="syntax error"):
+        raw_command(r, "ZRANGESTORE", "d", "z", *args, "WITHSCORES")
+
+    assert not r.exists("d")
+
+
+def test_zrange_bylex_rejects_withscores(r: ClientType):
+    r.zadd("z", {"a": 0, "b": 0})
+
+    with pytest.raises(
+        (redis.ResponseError, valkey.ResponseError),
+        match="WITHSCORES not supported in combination with BYLEX",
+    ):
+        raw_command(r, "ZRANGE", "z", "[a", "[b", "BYLEX", "WITHSCORES")
+
+
 @pytest.mark.supported_server_versions(min_redis_ver="7")
 def test_zmpop(r: ClientType):
     r.zadd("a", {"a1": 1, "a2": 2, "a3": 3})
