@@ -123,6 +123,7 @@ def test_client_id(r: ClientType):
     assert client_id == client_info["id"]
 
 
+@pytest.mark.unsupported_server_types("dragonfly")  # unnamed connections report their client id as name
 def test_client_setname(r: ClientType):
     assert r.client_getname() is None
     assert r.client_setname("test") is True
