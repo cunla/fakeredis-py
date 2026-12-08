@@ -19,6 +19,13 @@ toc_depth: 2
   `Bad response from PING health check`, or hang when `retry_on_error` is set. This affected sync clients on redis-py
   8.2, `FakeAsyncRedis` on redis-py 5.0+ and `FakeAsyncValkey` (#658)
 - fix: GEO member scores are base32 strings instead of the integer geohash, and WITHHASH is dropped
+- fix: `COMMAND` no longer lists the subcommands of `COMMAND`, `FUNCTION`, `PUBSUB` and `SCRIPT` twice, nor those
+  fakeredis does not implement (`COMMAND DOCS`, `SCRIPT KILL`, …)
+
+### 🧰 Maintenance
+
+- refactor: `commands.json` names the fields of each command (`arity`, `flags`, `first_key`, …) instead of listing them
+  by position, and lists a command's subcommands by name
 
 ## v2.41.0 - 2026-11-23
 
