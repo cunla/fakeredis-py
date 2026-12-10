@@ -24,13 +24,13 @@ on:
         description: "redis-py version"
         type: choice
         required: true
-        default: "8.1.0"
+        default: "8.2.0"
         options:
           - "4.6.0"
           - "5.3.1"
           - "6.4.0"
           - "7.4.0"
-          - "8.1.0"
+          - "8.2.0"
       server-image:
         description: "Server to test against"
         type: choice
@@ -42,6 +42,7 @@ on:
           - "redis:8.4"
           - "redis:7.4.8"
           - "redis:6.2.17"
+          - "valkey/valkey:9.2"
           - "valkey/valkey:9.1"
           - "valkey/valkey:8.1.8"
           - "redis/redis-stack-server:7.4.0-v8"
@@ -157,7 +158,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.3.3
+        uses: astral-sh/setup-uv@v10.4.2
       - uses: actions/setup-python@v7
         with:
           cache-dependency-path: uv.lock

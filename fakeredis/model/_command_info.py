@@ -2,11 +2,44 @@ from __future__ import annotations
 
 import json
 import os
+from dataclasses import dataclass
 from typing import Any, AnyStr
 
 from ._general import asbytes
 
-_COMMAND_INFO: dict[bytes, list[Any]] | None = None
+
+@dataclass(frozen=True)
+class CommandInfo:
+    """A command's entry in commands.json (see scripts/generate_command_info.py): the fields of its COMMAND INFO reply"""
+
+    name: bytes  # as COMMAND reports it: `container|subcommand` for a subcommand
+    arity: int
+    flags: tuple[bytes, ...]
+    first_key: int
+    last_key: int
+    step: int
+    acl_categories: tuple[bytes, ...]  # each starts with `@`
+    tips: tuple[Any, ...]
+    key_specs: tuple[Any, ...]
+    subcommands: tuple[CommandInfo, ...]
+
+    def reply(self) -> list[Any]:
+        """The reply to COMMAND INFO, whose fields are in this order"""
+        return [
+            self.name,
+            self.arity,
+            list(self.flags),
+            self.first_key,
+            self.last_key,
+            self.step,
+            list(self.acl_categories),
+            _encode_obj(list(self.tips)),
+            _encode_obj(list(self.key_specs)),
+            [subcommand.reply() for subcommand in self.subcommands],
+        ]
+
+
+_COMMAND_INFO: dict[bytes, CommandInfo] | None = None
 
 
 def _encode_obj(obj: Any) -> Any:
@@ -21,17 +54,40 @@ def _encode_obj(obj: Any) -> Any:
 
 def _load_command_info() -> None:
     global _COMMAND_INFO
-    if _COMMAND_INFO is None:
-        with open(os.path.join(os.path.dirname(__file__), "..", "commands.json"), encoding="utf8") as f:
-            _COMMAND_INFO = _encode_obj(json.load(f))
+    if _COMMAND_INFO is not None:
+        return
+    with open(os.path.join(os.path.dirname(__file__), "..", "commands.json"), encoding="utf8") as f:
+        entries: dict[str, dict[str, Any]] = json.load(f)
+    command_info: dict[bytes, CommandInfo] = {}
+
+    def load(cmd: str) -> CommandInfo:
+        if cmd.encode() not in command_info:
+            entry = entries[cmd]
+            command_info[cmd.encode()] = CommandInfo(
+                name=cmd.replace(" ", "|").encode(),
+                arity=entry["arity"],
+                flags=tuple(flag.encode() for flag in entry["flags"]),
+                first_key=entry["first_key"],
+                last_key=entry["last_key"],
+                step=entry["step"],
+                acl_categories=tuple(category.encode() for category in entry["acl_categories"]),
+                tips=tuple(entry["tips"]),
+                key_specs=tuple(entry["key_specs"]),
+                subcommands=tuple(load(subcommand) for subcommand in entry["subcommands"]),
+            )
+        return command_info[cmd.encode()]
+
+    for cmd in entries:
+        load(cmd)
+    _COMMAND_INFO = command_info
 
 
-def get_all_commands_info() -> dict[bytes, list[Any]]:
+def get_all_commands_info() -> dict[bytes, CommandInfo]:
     _load_command_info()
     return _COMMAND_INFO  # type: ignore[return-value]
 
 
-def get_command_info(cmd: bytes) -> list[Any] | None:
+def get_command_info(cmd: bytes) -> CommandInfo | None:
     _load_command_info()
     if _COMMAND_INFO is None or cmd not in _COMMAND_INFO:
         return None
@@ -41,18 +97,14 @@ def get_command_info(cmd: bytes) -> list[Any] | None:
 def is_write_command(cmd: bytes) -> bool:
     """Whether the command is flagged as writing to its keys."""
     info = get_command_info(cmd)
-    return info is not None and b"write" in info[2]
+    return info is not None and b"write" in info.flags
 
 
 def get_categories() -> list[bytes]:
     _load_command_info()
     if _COMMAND_INFO is None:
         return []
-    categories = set()
-    for info in _COMMAND_INFO.values():
-        categories.update(info[6])
-    categories = {asbytes(x[1:]) for x in categories}
-    return list(categories)
+    return list({category[1:] for info in _COMMAND_INFO.values() for category in info.acl_categories})
 
 
 def get_commands_by_category(_category: AnyStr) -> list[bytes]:
@@ -64,6 +116,6 @@ def get_commands_by_category(_category: AnyStr) -> list[bytes]:
         category = b"@" + category
     commands = []
     for cmd, info in _COMMAND_INFO.items():
-        if category in info[6]:
+        if category in info.acl_categories:
             commands.append(cmd)
     return commands

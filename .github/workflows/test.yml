@@ -25,6 +25,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   ruff:
     uses: ./.github/workflows/lint.yml
@@ -40,19 +43,19 @@ jobs:
       matrix:
         server-image:
           - "redis:8.10"
-          - "valkey/valkey:9.1"
+          - "valkey/valkey:9.2"
           - "redis:7.4.8"
           - "valkey/valkey:8.1.8"
           - "redis:6.2.17"
         python-version: ["3.10", "3.12", "3.13", "3.14", "3.15"]
-        redis-py: ["4.6.0", "6.4.0", "7.4.0", "8.1.0"]
+        redis-py: ["6.4.0", "7.4.0", "8.2.0"]
         install-extras: [false]
         coverage: [false]
         exclude:
           - python-version: "3.10"
             redis-py: "7.4.0"
           - python-version: "3.10"
-            redis-py: "8.1.0"
+            redis-py: "8.2.0"
           - python-version: "3.14"
             server-image: "redis:8.10"
             redis-py: "7.4.0"
@@ -71,29 +74,29 @@ jobs:
             coverage: false
           - python-version: "3.14"
             server-image: "redis/redis-stack-server:6.2.6-v20"
-            redis-py: "8.1.0"
+            redis-py: "8.2.0"
             install-extras: true
             coverage: false
           - python-version: "3.14"
             server-image: "redis/redis-stack-server:7.4.0-v8"
-            redis-py: "8.1.0"
+            redis-py: "8.2.0"
             install-extras: true
             coverage: false
           - python-version: "3.14"
             server-image: "redis:8.10"
-            redis-py: "8.1.0"
+            redis-py: "8.2.0"
             install-extras: true
             coverage: true
           - python-version: "3.14"
             server-image: "docker.dragonflydb.io/dragonflydb/dragonfly:v1.40.2"
-            redis-py: "8.1.0"
+            redis-py: "8.2.0"
             install-extras: true
             coverage: false
     permissions:
       contents: read
       pull-requests: write
     name: >
-      tests py${{ matrix.python-version }},redis-py:${{ matrix.redis-py }},${{ matrix.server-image }}
+      py${{ matrix.python-version }}, redis-py:${{ matrix.redis-py }}, ${{ matrix.server-image }}
     uses: ./.github/workflows/test-combination.yml
     with:
       server-image: ${{ matrix.server-image }}

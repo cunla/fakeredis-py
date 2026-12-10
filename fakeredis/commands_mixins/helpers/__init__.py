@@ -1,5 +1,6 @@
 __all__ = [
     "DRAGONFLY_MAX_STRING_SIZE",
+    "LLONG_MAX",
     "MAX_STRING_SIZE",
     "OK",
     "DbIndex",
@@ -18,9 +19,20 @@ __all__ = [
     "fix_range_string",
     "null_terminate",
     "parse_mpop_args",
+    "parse_random_count_args",
 ]
 
-from ._command_args_parsing import DbIndex, Float, Int, StringTest, Timeout, extract_args, parse_mpop_args
+from ._command_args_parsing import (
+    LLONG_MAX,
+    DbIndex,
+    Float,
+    Int,
+    StringTest,
+    Timeout,
+    extract_args,
+    parse_mpop_args,
+    parse_random_count_args,
+)
 from ._helpers import (
     DRAGONFLY_MAX_STRING_SIZE,
     MAX_STRING_SIZE,

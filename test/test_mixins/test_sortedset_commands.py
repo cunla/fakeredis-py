@@ -1,5 +1,6 @@
 import math
 from collections import OrderedDict
+from typing import Any
 
 import pytest
 import redis
@@ -8,23 +9,24 @@ from packaging.version import Version
 
 from fakeredis._typing import ClientType
 from test import testtools
-from test.testtools import resp_conversion, resp_conversion_from_resp2
+from test.conftest import ServerDetails
+from test.testtools import raw_command, resp_conversion, resp_conversion_from_resp2
 
 REDIS_VERSION = Version(redis.__version__)
 
 
-def round_str(x):
+def round_str(x: bytes | float):
     # assert isinstance(x, bytes)
     return round(float(x))
 
 
-def _rank_with_score(result):
+def _rank_with_score(result: list[Any]):
     """Normalize a ZRANK/ZREVRANK WITHSCORE reply to [rank, float_score]."""
     rank, score = result
     return [rank, float(score)]
 
 
-def zincrby(r, key, amount, value):
+def zincrby(r: ClientType, key: str, amount: float, value: str):
     return r.zincrby(key, amount, value)
 
 
@@ -1072,7 +1074,7 @@ def test_zinterstore_nokey(r: ClientType):
     assert isinstance(ctx.value, (redis.ResponseError, valkey.ResponseError))
 
 
-def test_zinterstore_nan_to_zero(r: ClientType, real_server_details):
+def test_zinterstore_nan_to_zero(r: ClientType, real_server_details: ServerDetails):
     r.zadd("foo", {"x": math.inf})
     r.zadd("foo2", {"x": math.inf})
     r.zinterstore("bar", OrderedDict([("foo", 1.0), ("foo2", 0.0)]))
@@ -1131,6 +1133,28 @@ def test_bzpopmax(r: ClientType):
     assert r.bzpopmax(["foo", "bar"], 0) == resp_conversion(r, [b"bar", b"c", 3.5], (b"bar", b"c", 3.5))
 
 
+# Dragonfly checks every key's type before popping, so a wrongly typed key after one it could pop from is still WRONGTYPE.
+@pytest.mark.unsupported_server_types("dragonfly")
+@pytest.mark.parametrize("command", ["bzpopmin", "bzpopmax"])
+def test_bzpop_wrong_type(r: ClientType, command: str):
+    r.set("str", "v")
+    r.zadd("zset", {"m": 1})
+    with pytest.raises((redis.ResponseError, valkey.ResponseError), match="WRONGTYPE"):
+        raw_command(r, command, "str", 0.1)
+    # A key that can be popped from is still popped, if it comes first.
+    assert list(raw_command(r, command, "zset", "str", 0.1))[:2] == [b"zset", b"m"]
+
+
+# Dragonfly does not answer WRONGTYPE from ZMPOP/BZMPOP on a key of another type.
+@pytest.mark.unsupported_server_types("dragonfly")
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.parametrize("args", [("zmpop", 1, "str", "min"), ("bzmpop", 0.1, 1, "str", "min")])
+def test_zmpop_wrong_type(r: ClientType, args: tuple):
+    r.set("str", "v")
+    with pytest.raises((redis.ResponseError, valkey.ResponseError), match="WRONGTYPE"):
+        raw_command(r, *args)
+
+
 def test_zscan(r: ClientType):
     # Set up the data
     name = "zscan-test"
@@ -1173,14 +1197,14 @@ def test_zdiffstore(r: ClientType):
     assert r.zrange("out", 0, -1, withscores=True) == resp_conversion_from_resp2(r, [(b"a3", 3.0)])
 
 
-def _skip_dragonfly_resp3_zset_reply(r: ClientType, real_server_details) -> None:
+def _skip_dragonfly_resp3_zset_reply(r: ClientType, real_server_details: ServerDetails) -> None:
     # Under RESP3, dragonfly nests a ZDIFF reply without scores one level too deep and sends WITHSCORES replies flat,
     # which redis-py cannot parse.
     if real_server_details.server_type == "dragonfly" and testtools.get_protocol_version(r) == 3:
         pytest.skip("dragonfly's RESP3 reply shape for this command is not what redis-py expects")
 
 
-def test_zdiff(r: ClientType, real_server_details):
+def test_zdiff(r: ClientType, real_server_details: ServerDetails):
     _skip_dragonfly_resp3_zset_reply(r, real_server_details)
     r.zadd("a", {"a1": 1, "a2": 2, "a3": 3})
     r.zadd("b", {"a1": 1, "a2": 2})
@@ -1188,7 +1212,7 @@ def test_zdiff(r: ClientType, real_server_details):
     assert r.zdiff(["a", "b"], withscores=True) == resp_conversion(r, [[b"a3", 3.0]], [b"a3", b"3"])
 
 
-def test_zunion(r: ClientType, real_server_details):
+def test_zunion(r: ClientType, real_server_details: ServerDetails):
     _skip_dragonfly_resp3_zset_reply(r, real_server_details)
     r.zadd("a", {"a1": 1, "a2": 1, "a3": 1})
     r.zadd("b", {"a1": 2, "a2": 2, "a3": 2})
@@ -1213,7 +1237,7 @@ def test_zunion(r: ClientType, real_server_details):
     )
 
 
-def test_zinter(r: ClientType, real_server_details):
+def test_zinter(r: ClientType, real_server_details: ServerDetails):
     _skip_dragonfly_resp3_zset_reply(r, real_server_details)
     r.zadd("a", {"a1": 1, "a2": 2, "a3": 1})
     r.zadd("b", {"a1": 2, "a2": 2, "a3": 2})
@@ -1249,7 +1273,7 @@ def test_zintercard(r: ClientType):
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
-def test_zintercard_negative_limit(r: ClientType, real_server_details):
+def test_zintercard_negative_limit(r: ClientType, real_server_details: ServerDetails):
     r.zadd("a", {"a1": 1, "a2": 2})
     r.zadd("b", {"a1": 2, "a2": 2})
     with pytest.raises(Exception) as ctx:
@@ -1331,7 +1355,7 @@ def test_zrangebyscore_negative_start_after_sort(r: ClientType):
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
-def test_zmpop_count_not_positive(r: ClientType, real_server_details):
+def test_zmpop_count_not_positive(r: ClientType, real_server_details: ServerDetails):
     r.zadd("foo", {"a": 1, "b": 2})
     if real_server_details.server_type == "dragonfly":
         # Dragonfly accepts both: COUNT 0 pops nothing, and a negative count is read as unsigned and so pops the whole
@@ -1356,7 +1380,7 @@ def test_zmpop_count_not_positive(r: ClientType, real_server_details):
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
-def test_zmpop_numkeys_not_positive(r: ClientType, real_server_details):
+def test_zmpop_numkeys_not_positive(r: ClientType, real_server_details: ServerDetails):
     r.zadd("foo", {"a": 1})
     is_dragonfly = real_server_details.server_type == "dragonfly"
     for numkeys in (0, -1):
@@ -1385,3 +1409,79 @@ def test_bzpopmin_bzpopmax_negative_timeout(r: ClientType):
     with pytest.raises(Exception, match="timeout is negative"):
         r.bzpopmax("foo", timeout=-1)
     assert r.zcard("foo") == 1
+
+
+def test_zrandmember_without_count(r: ClientType, real_server_details: ServerDetails):
+    r.zadd("z", {"a": 1})
+    # Redis replies with one member, Dragonfly with an array holding it
+    expected = [b"a"] if real_server_details.server_type == "dragonfly" else b"a"
+    assert r.zrandmember("z") == expected
+    assert r.zrandmember("missing") is None
+
+
+def test_zrandmember_missing_key(r: ClientType):
+    assert r.zrandmember("missing", -2) == []
+    assert r.zrandmember("missing", 2) == []
+    assert r.zrandmember("missing", 0) == []
+    assert r.zrandmember("missing", -1, withscores=True) == []
+
+
+def test_zrandmember_extra_arguments(r: ClientType, real_server_details: ServerDetails):
+    r.zadd("z", {"a": 1})
+    dragonfly = real_server_details.server_type == "dragonfly"
+    with pytest.raises(testtools.RESPONSE_ERRORS) as ctx:
+        raw_command(r, "ZRANDMEMBER", "z", "1", "WITHSCORES", "extra")
+    assert str(ctx.value) == ("wrong number of arguments for 'zrandmember' command" if dragonfly else "syntax error")
+    with pytest.raises(testtools.RESPONSE_ERRORS) as ctx:
+        raw_command(r, "ZRANDMEMBER", "z", "1", "extra")
+    assert str(ctx.value) == ("Unsupported option:extra" if dragonfly else "syntax error")
+
+
+def test_zrandmember_count_out_of_range(r: ClientType, real_server_details: ServerDetails):
+    # Every count here is refused before the reply is built: an accepted negative
+    # count this large would make a real server send that many members.
+    r.zadd("z", {"a": 1})
+    server_type = real_server_details.server_type
+    not_an_integer = "value is not an integer or out of range"
+    out_of_range = not_an_integer if server_type == "dragonfly" else "value is out of range"
+    for key in ("z", "missing"):
+        for args, msg in (
+            (("9223372036854775808",), not_an_integer),
+            (("4611686018427387904", "WITHSCORES"), out_of_range),
+            (("-4611686018427387904", "WITHSCORES"), out_of_range),
+            (("9223372036854775807", "WITHSCORES"), out_of_range),
+        ):
+            with pytest.raises(testtools.RESPONSE_ERRORS) as ctx:
+                raw_command(r, "ZRANDMEMBER", key, *args)
+            assert str(ctx.value) == msg
+        with pytest.raises(testtools.RESPONSE_ERRORS) as ctx:
+            raw_command(r, "ZRANDMEMBER", key, "-9223372036854775808")
+        if server_type in ("redis", "valkey"):
+            assert str(ctx.value) == (
+                "value is out of range, value must between -9223372036854775807 and 9223372036854775807"
+            )
+        else:
+            assert str(ctx.value) == out_of_range
+
+
+def test_zrandmember_dragonfly_count_is_32_bit(r: ClientType, real_server_details: ServerDetails):
+    r.zadd("z", {"a": 1})
+    if real_server_details.server_type == "dragonfly":
+        with pytest.raises(testtools.RESPONSE_ERRORS, match="value is not an integer or out of range"):
+            raw_command(r, "ZRANDMEMBER", "z", "2147483648")
+    else:  # a positive count is capped at the size of the set
+        assert r.zrandmember("z", 2147483648) == [b"a"]
+
+
+def test_zrandmember_arguments_checked_before_type(r: ClientType, real_server_details: ServerDetails):
+    r.set("str", "v")
+    dragonfly = real_server_details.server_type == "dragonfly"
+    for args, expected in (
+        (("notanint",), "value is not an integer or out of range"),
+        (("1", "extra"), "Unsupported option:extra" if dragonfly else "syntax error"),
+    ):
+        with pytest.raises(testtools.RESPONSE_ERRORS) as ctx:
+            raw_command(r, "ZRANDMEMBER", "str", *args)
+        assert str(ctx.value) == expected
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="^WRONGTYPE"):
+        raw_command(r, "ZRANDMEMBER", "str", "1")

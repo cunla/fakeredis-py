@@ -3,6 +3,7 @@ from ._array import Array
 from ._base_type import AfterAny, BaseModel, BeforeAny
 from ._client_info import ClientInfo
 from ._command_info import (
+    CommandInfo,
     get_all_commands_info,
     get_categories,
     get_command_info,
@@ -26,6 +27,7 @@ __all__ = [
     "BaseModel",
     "BeforeAny",
     "ClientInfo",
+    "CommandInfo",
     "ExpiringMembersSet",
     "Hash",
     "HeavyKeeper",

@@ -4,7 +4,10 @@
 version: 2
 updates:
   - package-ecosystem: "github-actions" # See documentation for possible values
-    directory: "/" # Location of package manifests
+    # "/" covers .github/workflows only; composite actions need their own entry.
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
   # The project is uv-locked (pyproject.toml + uv.lock); the "pip" ecosystem
