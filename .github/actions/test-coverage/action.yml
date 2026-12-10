@@ -19,7 +19,7 @@ runs:
         echo "COVERAGE=$(jq '.totals.percent_covered_display|tonumber' coverage.json)" >> $GITHUB_ENV
     - name: Create coverage badge
       if: ${{ github.event_name == 'push' }}
-      uses: schneegans/dynamic-badges-action@7142847813c746736c986b42dec98541e49a2cea
+      uses: schneegans/dynamic-badges-action@28b0fa8bdeb46170ac397105ece0c1fe58f68910 # v1.9.0
       with:
         auth: ${{ inputs.gist-secret }}
         gistID: b756396efb895f0e34558c980f1ca0c7
@@ -35,7 +35,7 @@ runs:
         echo 'REPORT<<EOF' >> $GITHUB_ENV
         uv run coverage report >> $GITHUB_ENV
         echo 'EOF' >> $GITHUB_ENV
-    - uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59
+    - uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12.0
       if: ${{ github.event_name == 'pull_request' }}
       with:
         message: |
