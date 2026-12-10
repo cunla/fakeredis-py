@@ -21,6 +21,7 @@ toc_depth: 2
 - fix: GEO member scores are base32 strings instead of the integer geohash, and WITHHASH is dropped
 - fix: `COMMAND` no longer lists the subcommands of `COMMAND`, `FUNCTION`, `PUBSUB` and `SCRIPT` twice, nor those
   fakeredis does not implement (`COMMAND DOCS`, `SCRIPT KILL`, …)
+- fix: `JSON.GET key` without a path returns the whole document instead of `{}`, as Redis does (#667)
 
 ### 🧰 Maintenance
 

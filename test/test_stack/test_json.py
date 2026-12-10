@@ -54,6 +54,16 @@ def test_jsonget(r: ClientType):
     assert r.json().get("unknown", "$") is None
 
 
+def test_json_get_without_path_returns_the_document(r: ClientType):
+    # redis-py's json().get() always sends a path, so send the command as it is
+    data = {"a": 1, "b": [1, 2]}
+    r.json().set("doc", Path.root_path(), data)
+    reply = testtools.raw_command(r, "JSON.GET", "doc")
+    assert json.loads(reply) == data
+    assert reply == testtools.raw_command(r, "JSON.GET", "doc", ".")
+    assert reply == testtools.raw_command(r, "JSON.GET", "doc", "NOESCAPE")
+
+
 def test_json_setgetdeleteforget(r: ClientType):
     data = {"x": "bar"}
     assert r.json().set("foo", Path.root_path(), data) == 1

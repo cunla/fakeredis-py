@@ -503,10 +503,11 @@ class JSONCommandsMixin(CommandsMixinBase):
     def json_get(self, key: CommandItem, *args: bytes) -> bytes | None:
         if key.value is None:
             return None
-        paths = [arg for arg in args if not helpers.casematch(b"noescape", arg)]
+        # Without a path, Redis reads the root, as if given the legacy path "."
+        paths = [arg for arg in args if not helpers.casematch(b"noescape", arg)] or [b"."]
         no_wrapping_array = len(paths) == 1 and paths[0][0] == ord(b".")
 
-        formatted_paths: list[str] = [_format_path(arg) for arg in args if not helpers.casematch(b"noescape", arg)]
+        formatted_paths: list[str] = [_format_path(path) for path in paths]
         path_values = [self._get_single(key, path, len(formatted_paths) > 1) for path in formatted_paths]
 
         # Emulate the behavior of `redis-py`:
