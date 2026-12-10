@@ -6,8 +6,10 @@ as well.
 
     uv run --with burner-redis python scripts/benchmark.py --redis-url redis://localhost:6390/15
 
-The database the URL points at is flushed. The server needs the TimeSeries module and vector sets (Redis 8 has both),
-and fakeredis needs its `vectorset` extra. burner-redis is optional: without it, its column reads "n/a".
+The database the URL points at is flushed. The server can be Redis or Valkey, and its column is named after it. The
+time series and vector set rows need a server with those commands (Redis 8 has both, Valkey neither; rows a server
+cannot run read "n/a"), and fakeredis needs its `vectorset` extra. burner-redis is optional: without it, its column
+reads "n/a".
 """
 
 from __future__ import annotations
@@ -428,6 +430,13 @@ async def main() -> None:
     parser.add_argument("--vectors", type=int, default=10_000, help="vectors in the large vector set")
     args = parser.parse_args()
 
+    probe = redis.Redis.from_url(args.redis_url)
+    server = probe.info("server")
+    probe.close()
+    # Valkey still reports a redis_version, for compatibility, next to its own valkey_version
+    real_name = "Valkey" if "valkey_version" in server else "Redis"
+    real_version = server.get("valkey_version", server["redis_version"])
+
     async def real() -> Any:
         client = redis.asyncio.Redis.from_url(args.redis_url)
         await client.flushdb()
@@ -447,19 +456,16 @@ async def main() -> None:
     backends: dict[str, Callable[[], Awaitable[Any]]] = {
         "fakeredis": fake_async,
         "fakeredis (sync)": fake_sync,
-        "Redis": real,
+        real_name: real,
     }
     if BurnerRedis is not None:
         backends["burner-redis"] = burner
     names = list(backends)
 
-    probe = redis.Redis.from_url(args.redis_url)
-    server = probe.info("server")
-    probe.close()
     print(
         f"<!-- {platform.python_implementation()} {platform.python_version()}, {platform.machine()} {platform.system()}"
     )
-    print(f"     redis server {server['redis_version']} at {args.redis_url}, redis-py {metadata.version('redis')}")
+    print(f"     {real_name} {real_version} at {args.redis_url}, redis-py {metadata.version('redis')}")
     burner_version = metadata.version("burner-redis") if BurnerRedis is not None else "not installed"
     print(f"     fakeredis {metadata.version('fakeredis')}, burner-redis {burner_version} -->")
 
@@ -497,7 +503,7 @@ async def main() -> None:
     async def new_fake_sync() -> Any:
         return SyncAdapter(fakeredis.FakeRedis(server=server_for_new_clients))
 
-    makers = {"fakeredis": new_fake_async, "fakeredis (sync)": new_fake_sync, "Redis": new_real}
+    makers = {"fakeredis": new_fake_async, "fakeredis (sync)": new_fake_sync, real_name: new_real}
     if BurnerRedis is not None:
         makers["burner-redis"] = burner
     row: dict[str, float | None] = {}
