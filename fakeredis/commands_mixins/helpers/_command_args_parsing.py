@@ -7,9 +7,11 @@ import sys
 from collections.abc import Sequence
 from typing import Any
 
-from . import _msgs as msgs
-from ._helpers import SimpleError, casematch, null_terminate
-from .model import AfterAny, BeforeAny
+from fakeredis import _msgs as msgs
+from fakeredis._commands import RedisType
+from fakeredis.model import AfterAny, BeforeAny, SimpleError
+
+from ._helpers import casematch, null_terminate
 
 # LLONG_MAX in redis: the largest signed 64-bit integer
 LLONG_MAX = 2**63 - 1
@@ -18,12 +20,6 @@ VALUE_OUT_OF_RANGE_MSG = "ERR value is out of range"
 RANDOM_COUNT_OUT_OF_RANGE_MSG = f"ERR value is out of range, value must between {-LLONG_MAX} and {LLONG_MAX}"
 DRAGONFLY_HRANDFIELD_COUNT_MSG = "ERR count value is not an integer"
 DRAGONFLY_UNSUPPORTED_OPTION_MSG = "ERR Unsupported option:{}"
-
-
-class RedisType:
-    @classmethod
-    def decode(cls, *args, **kwargs):  # type:ignore
-        raise NotImplementedError
 
 
 class Int(RedisType):
