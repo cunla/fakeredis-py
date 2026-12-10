@@ -1,11 +1,13 @@
 """Benchmark a real Redis server, fakeredis and burner-redis on the same operations.
 
-Prints the Markdown tables shown in docs/comparison.md. All three are driven through their asyncio API, the only one
-burner-redis has, so the comparison is like for like; fakeredis' sync client is measured next to them as well.
+Prints the Markdown tables shown in docs/comparison.md, one per data type. All three are driven through their asyncio
+API, the only one burner-redis has, so the comparison is like for like; fakeredis' sync client is measured next to them
+as well.
 
     uv run --with burner-redis python scripts/benchmark.py --redis-url redis://localhost:6390/15
 
-The database the URL points at is flushed. burner-redis is optional: without it, its column reads "n/a".
+The database the URL points at is flushed. The server needs the TimeSeries module and vector sets (Redis 8 has both),
+and fakeredis needs its `vectorset` extra. burner-redis is optional: without it, its column reads "n/a".
 """
 
 from __future__ import annotations
@@ -13,8 +15,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import inspect
+import itertools
 import platform
+import random
 import time
+from dataclasses import dataclass
 from importlib import metadata
 from typing import Any, Awaitable, Callable
 
@@ -31,8 +36,24 @@ except ImportError:  # pragma: no cover
 ROUNDS = 5
 ROUND_SECONDS = 0.15
 NA = "n/a"
+CHUNK = 1000  # elements loaded per command or pipeline when filling a large collection
+DIM = 32  # dimensions of the vectors in the vector sets
 
 Op = Callable[[Any], Awaitable[Any]]
+
+
+@dataclass
+class Row:
+    """One timed operation. `setup` runs once per backend before timing, `teardown` once after it.
+
+    `calls` fixes the number of calls per round; by default a round runs for about ROUND_SECONDS.
+    """
+
+    label: str
+    op: Op
+    setup: Op | None = None
+    teardown: Op | None = None
+    calls: int | None = None
 
 
 async def _maybe_await(value: Any) -> Any:
@@ -47,7 +68,7 @@ class SyncAdapter:
 
     def __getattr__(self, name: str) -> Any:
         attr = getattr(self._client, name)
-        if name in ("pipeline", "scan_iter") or not callable(attr):
+        if name == "pipeline" or not callable(attr):
             return attr
 
         def call(*args: Any, **kwargs: Any) -> Any:
@@ -74,62 +95,77 @@ def new_pipeline(client: Any) -> Any:
         return client.pipeline()
 
 
-async def measure(op: Op, client: Any, fixed_n: int | None = None) -> float:
-    """Seconds one call of `op` takes: the best of several rounds of back-to-back calls."""
-    await op(client)
-    if fixed_n is None:
+async def measure(op: Op, client: Any, calls: int | None = None) -> tuple[float, Any]:
+    """Seconds one call of `op` takes, the best of several rounds of back-to-back calls, and the first call's reply."""
+    reply = await op(client)
+    if calls is None:
         start = time.perf_counter()
         await op(client)
         once = max(time.perf_counter() - start, 1e-7)
         n = max(1, min(20000, int(ROUND_SECONDS / once)))
     else:
-        n = fixed_n
+        n = calls
     best = float("inf")
     for _ in range(ROUNDS):
         start = time.perf_counter()
         for _ in range(n):
             await op(client)
         best = min(best, (time.perf_counter() - start) / n)
-    return best
+    return best, reply
 
 
-async def run_table(
-    backends: dict[str, Callable[[], Awaitable[Any]]],
-    rows: list[tuple[str, Op | None, Op]],
-    fixed_n: int | None = None,
-) -> dict[str, dict[str, float | None]]:
-    """Time every row on every backend. A row is (label, setup, op); setup runs once per backend before timing."""
-    results: dict[str, dict[str, float | None]] = {label: {} for label, _, _ in rows}
+def leaves(reply: Any) -> int:
+    """How many scalar values a reply holds, to check that every backend returned the same amount of data."""
+    if isinstance(reply, dict):
+        return sum(leaves(k) + leaves(v) for k, v in reply.items())
+    if isinstance(reply, (list, tuple, set)):
+        return sum(leaves(item) for item in reply)
+    return 1
+
+
+async def run_table(backends: dict[str, Callable[[], Awaitable[Any]]], rows: list[Row]) -> dict[str, dict[str, Any]]:
+    """Time every row on every backend, each backend on a fresh client."""
+    results: dict[str, dict[str, float | None]] = {row.label: {} for row in rows}
+    sizes: dict[str, dict[str, int]] = {row.label: {} for row in rows}
     for name, make in backends.items():
         client = await make()
-        for label, setup, op in rows:
-            try:
-                if setup is not None:
-                    await setup(client)
-                results[label][name] = await measure(op, client, fixed_n)
-            except (NotImplementedError, AttributeError, TypeError) as e:
-                results[label][name] = None
-                print(f"<!-- {name}: {label}: {type(e).__name__}: {e} -->")
-        await close(client)
+        try:
+            for row in rows:
+                try:
+                    if row.setup is not None:
+                        await row.setup(client)
+                    results[row.label][name], reply = await measure(row.op, client, row.calls)
+                    sizes[row.label][name] = leaves(reply)
+                except Exception as e:
+                    results[row.label][name] = None
+                    print(f"<!-- {name}: {row.label}: {type(e).__name__}: {e} -->")
+                finally:
+                    if row.teardown is not None:
+                        await row.teardown(client)
+        finally:
+            await close(client)
+    for label, by_backend in sizes.items():
+        if len(set(by_backend.values())) > 1:
+            print(f"<!-- {label}: the replies hold different amounts of data: {by_backend} -->")
     return results
 
 
-def print_table(title: str, unit: str, scale: float, backends: list[str], results: dict[str, dict[str, float | None]]):
+def format_cell(value: float | None, scale: float) -> str:
+    """Three significant figures."""
+    if value is None:
+        return NA
+    scaled = value * scale
+    if scaled >= 1000:
+        return f"{float(f'{scaled:.3g}'):,.0f}"
+    return f"{scaled:.0f}" if scaled >= 100 else f"{scaled:.1f}" if scaled >= 10 else f"{scaled:.2f}"
+
+
+def print_table(title: str, unit: str, scale: float, backends: list[str], results: dict[str, dict[str, Any]]):
     print(f"\n### {title}\n")
     print(f"| {unit} | " + " | ".join(backends) + " |")
     print("|---|" + "---:|" * len(backends))
     for label, row in results.items():
-        cells = []
-        for name in backends:
-            value = row.get(name)
-            if value is None:
-                cells.append(NA)
-            else:
-                scaled = value * scale
-                cells.append(
-                    f"{scaled:,.0f}" if scaled >= 100 else f"{scaled:.1f}" if scaled >= 10 else f"{scaled:.2f}"
-                )
-        print(f"| {label} | " + " | ".join(cells) + " |")
+        print(f"| {label} | " + " | ".join(format_cell(row.get(name), scale) for name in backends) + " |")
 
 
 async def close(client: Any) -> None:
@@ -140,32 +176,12 @@ async def close(client: Any) -> None:
             return
 
 
-async def fill(client: Any, n: int) -> None:
-    """Load `n` elements into one key of each type, and `n` string keys."""
-    step = 1000
-    for start in range(0, n, step):
-        ids = range(start, min(start + step, n))
+async def fill(client: Any, n: int, add: Callable[[Any, range], None]) -> None:
+    """Load `n` elements in pipelines of CHUNK; `add(pipe, ids)` queues the commands for one chunk."""
+    for start in range(0, n, CHUNK):
         pipe = new_pipeline(client)
-        pipe.rpush("big:list", *[f"item-{i}" for i in ids])
-        pipe.sadd("big:set", *[f"member-{i}" for i in ids])
-        pipe.hset("big:hash", mapping={f"field-{i}": f"value-{i}" for i in ids})
-        pipe.zadd("big:zset", {f"member-{i}": i for i in ids})
-        for i in ids:
-            pipe.set(f"big:key:{i}", f"value-{i}")
-            pipe.xadd("big:stream", {"n": str(i)}, id=f"{i + 1}-0")
+        add(pipe, range(start, min(start + CHUNK, n)))
         await _maybe_await(pipe.execute())
-
-
-async def scan_all(client: Any) -> int:
-    count = 0
-    keys = client.scan_iter(match="big:key:*", count=1000)
-    if hasattr(keys, "__aiter__"):
-        async for _ in keys:
-            count += 1
-    else:
-        for _ in keys:
-            count += 1
-    return count
 
 
 async def pipeline_of(client: Any, n: int) -> None:
@@ -175,18 +191,12 @@ async def pipeline_of(client: Any, n: int) -> None:
     await _maybe_await(pipe.execute())
 
 
-def single_command_rows() -> list[tuple[str, Op | None, Op]]:
-    async def setup_keys(r: Any) -> None:
-        await r.set("str", "value")
-        await r.hset("hash", mapping={f"f{i}": f"v{i}" for i in range(10)})
-        await r.sadd("set", *[f"m{i}" for i in range(10)])
-        await r.zadd("zset", {f"m{i}": i for i in range(10)})
-        await r.rpush("list", *[f"i{i}" for i in range(10)])
-        for i in range(10):
-            await r.set(f"k{i}", "value")
-            await r.xadd("stream", {"f": "v"})
+def stream_rows(n: int) -> list[Row]:
+    mid = n // 2
 
-    async def setup_group(r: Any) -> None:
+    async def setup(r: Any) -> None:
+        for _ in range(10):
+            await r.xadd("stream", {"f": "v"})
         await r.xgroup_create("gstream", "group", id="0", mkstream=True)
 
     async def read_group(r: Any) -> None:
@@ -195,73 +205,219 @@ def single_command_rows() -> list[tuple[str, Op | None, Op]]:
         stream = res[0] if isinstance(res, list) else next(iter(res.items()))
         await r.xack("gstream", "group", stream[1][0][0])
 
-    async def push_pop(r: Any) -> None:
-        await r.rpush("queue", "job")
-        await r.lpop("queue")
+    async def fill_stream(r: Any) -> None:
+        def add(pipe: Any, ids: range) -> None:
+            for i in ids:
+                pipe.xadd("big:stream", {"n": str(i)}, id=f"{i + 1}-0")
 
-    async def set_delete(r: Any) -> None:
-        await r.set("temp", "value")
-        await r.delete("temp")
+        await fill(r, n, add)
 
-    keys = [f"k{i}" for i in range(10)]
-    script = "return redis.call('GET', KEYS[1])"
     return [
-        ("`SET`", setup_keys, lambda r: r.set("str", "value")),
-        ("`SET ... EX`", None, lambda r: r.set("str", "value", ex=100)),
-        ("`GET`", None, lambda r: r.get("str")),
-        ("`MGET` (10 keys)", None, lambda r: r.mget(*keys)),
-        ("`EXISTS`", None, lambda r: r.exists("str")),
-        ("`EXPIRE`", None, lambda r: r.expire("str", 100)),
-        ("`TTL`", None, lambda r: r.ttl("str")),
-        ("`SET` + `DEL`", None, set_delete),
-        ("`INCR`", None, lambda r: r.incr("counter")),
-        ("`HSET`", None, lambda r: r.hset("hash", "f1", "value")),
-        ("`HGET`", None, lambda r: r.hget("hash", "f1")),
-        ("`HGETALL` (10 fields)", None, lambda r: r.hgetall("hash")),
-        ("`HINCRBY`", None, lambda r: r.hincrby("hash", "n", 1)),
-        ("`SADD`", None, lambda r: r.sadd("set", "m1")),
-        ("`SISMEMBER`", None, lambda r: r.sismember("set", "m1")),
-        ("`SMEMBERS` (10 members)", None, lambda r: r.smembers("set")),
-        ("`RPUSH` + `LPOP`", None, push_pop),
-        ("`LRANGE` (10 items)", None, lambda r: r.lrange("list", 0, -1)),
-        ("`ZADD`", None, lambda r: r.zadd("zset", {"m1": 1})),
-        ("`ZSCORE`", None, lambda r: r.zscore("zset", "m1")),
-        ("`ZRANGE` (10 members, with scores)", None, lambda r: r.zrange("zset", 0, -1, withscores=True)),
-        ("`XADD` (`MAXLEN 1000`)", None, lambda r: r.xadd("capped", {"f": "v"}, maxlen=1000)),
-        ("`XRANGE` (10 entries)", None, lambda r: r.xrange("stream", count=10)),
-        ("`XREAD` (10 entries)", None, lambda r: r.xread({"stream": "0"}, count=10)),
-        ("`XADD` + `XREADGROUP` + `XACK`", setup_group, read_group),
-        ("`PUBLISH` (no subscribers)", None, lambda r: r.publish("channel", "message")),
-        ("`EVAL` (one `redis.call`)", None, lambda r: r.eval(script, 1, "str")),
+        Row("`XADD` (`MAXLEN 1000`)", lambda r: r.xadd("capped", {"f": "v"}, maxlen=1000), setup),
+        Row("`XRANGE` (10 entries)", lambda r: r.xrange("stream", count=10)),
+        Row("`XREAD` (10 entries)", lambda r: r.xread({"stream": "0"}, count=10)),
+        Row("`XADD` + `XREADGROUP` + `XACK`", read_group),
+        Row(f"`XRANGE - + COUNT 10` ({n:,} entries)", lambda r: r.xrange("big:stream", count=10), fill_stream),
+        Row(
+            f"`XREAD COUNT 10` from the middle ({n:,} entries)",
+            lambda r: r.xread({"big:stream": f"{mid}-0"}, count=10),
+        ),
+        Row(f"`XRANGE - +`, all {n:,} entries", lambda r: r.xrange("big:stream"), calls=3),
     ]
 
 
-def large_rows(n: int) -> list[tuple[str, Op | None, Op]]:
-    keys = [f"big:key:{i}" for i in range(0, n, 10)]
+def pubsub_rows() -> list[Row]:
+    subscribers: dict[tuple[int, str], Any] = {}
+
+    async def next_message(ps: Any) -> Any:
+        while True:
+            message = await _maybe_await(ps.get_message(timeout=1.0))
+            if message is not None:
+                return message
+
+    def subscriber(key: str, method: str, channel: str) -> tuple[Op, Op]:
+        """A setup that opens a subscriber and waits for the confirmation, and a teardown that closes it."""
+
+        async def setup(r: Any) -> None:
+            ps = await _maybe_await(r.pubsub())
+            await _maybe_await(getattr(ps, method)(channel))
+            await next_message(ps)
+            subscribers[(id(r), key)] = ps
+
+        async def teardown(r: Any) -> None:
+            ps = subscribers.pop((id(r), key), None)
+            if ps is not None:
+                await close(ps)
+
+        return setup, teardown
+
+    def publish_and_receive(key: str, channel: str) -> Op:
+        async def op(r: Any) -> Any:
+            await r.publish(channel, "message")
+            return await next_message(subscribers[(id(r), key)])
+
+        return op
+
+    async def churn(r: Any) -> None:
+        ps = subscribers[(id(r), "churn")]
+        await _maybe_await(ps.subscribe("churn"))
+        await next_message(ps)
+        await _maybe_await(ps.unsubscribe("churn"))
+        await next_message(ps)
+
+    channel = subscriber("channel", "subscribe", "news")
+    pattern = subscriber("pattern", "psubscribe", "events.*")
+    keep = subscriber("churn", "subscribe", "keep")  # stays subscribed, so the client never leaves pub/sub mode
     return [
-        ("`LRANGE 0 -1`", lambda r: fill(r, n), lambda r: r.lrange("big:list", 0, -1)),
-        ("`SMEMBERS`", None, lambda r: r.smembers("big:set")),
-        ("`HGETALL`", None, lambda r: r.hgetall("big:hash")),
-        ("`ZRANGE 0 -1 WITHSCORES`", None, lambda r: r.zrange("big:zset", 0, -1, withscores=True)),
-        ("`XRANGE - +`", None, lambda r: r.xrange("big:stream")),
-        ("`KEYS big:key:*`", None, lambda r: r.keys("big:key:*")),
-        (f"`MGET` ({len(keys):,} keys)", None, lambda r: r.mget(*keys)),
-        ("`scan_iter(count=1000)`, whole keyspace", None, scan_all),
+        Row("`PUBLISH` (no subscribers)", lambda r: r.publish("nobody", "message")),
+        Row("`PUBLISH` + receive, one channel subscriber", publish_and_receive("channel", "news"), *channel),
+        Row("`PUBLISH` + receive, one pattern subscriber", publish_and_receive("pattern", "events.1"), *pattern),
+        Row("`SUBSCRIBE` + `UNSUBSCRIBE`", churn, *keep),
     ]
 
 
-def needle_rows(n: int) -> list[tuple[str, Op | None, Op]]:
+def zset_rows(n: int) -> list[Row]:
     mid = n // 2
+
+    async def setup(r: Any) -> None:
+        await r.zadd("zset", {f"m{i}": i for i in range(10)})
+
+    async def fill_zset(r: Any) -> None:
+        await fill(r, n, lambda pipe, ids: pipe.zadd("big:zset", {f"member-{i}": i for i in ids}))
+
     return [
-        ("`GET`", None, lambda r: r.get(f"big:key:{mid}")),
-        ("`HGET`", None, lambda r: r.hget("big:hash", f"field-{mid}")),
-        ("`SISMEMBER`", None, lambda r: r.sismember("big:set", f"member-{mid}")),
-        ("`ZSCORE`", None, lambda r: r.zscore("big:zset", f"member-{mid}")),
-        ("`LRANGE 0 9`", None, lambda r: r.lrange("big:list", 0, 9)),
-        ("`ZRANGE 0 9`", None, lambda r: r.zrange("big:zset", 0, 9)),
-        ("`ZRANGEBYSCORE` (10 members from the middle)", None, lambda r: r.zrangebyscore("big:zset", mid, mid + 9)),
-        ("`XRANGE - + COUNT 10`", None, lambda r: r.xrange("big:stream", count=10)),
-        ("`XREAD COUNT 10` (from the middle)", None, lambda r: r.xread({"big:stream": f"{mid}-0"}, count=10)),
+        Row("`ZADD`", lambda r: r.zadd("zset", {"m1": 1}), setup),
+        Row("`ZSCORE`", lambda r: r.zscore("zset", "m1")),
+        Row("`ZRANGE` (10 members, with scores)", lambda r: r.zrange("zset", 0, -1, withscores=True)),
+        Row(f"`ZSCORE` ({n:,} members)", lambda r: r.zscore("big:zset", f"member-{mid}"), fill_zset),
+        Row(f"`ZRANGE 0 9` ({n:,} members)", lambda r: r.zrange("big:zset", 0, 9)),
+        Row(
+            f"`ZRANGEBYSCORE`, 10 members from the middle ({n:,} members)",
+            lambda r: r.zrangebyscore("big:zset", mid, mid + 9),
+        ),
+        Row(
+            f"`ZRANGE 0 -1 WITHSCORES`, all {n:,} members",
+            lambda r: r.zrange("big:zset", 0, -1, withscores=True),
+            calls=3,
+        ),
+    ]
+
+
+def hash_rows(n: int) -> list[Row]:
+    mid = n // 2
+
+    async def setup(r: Any) -> None:
+        await r.hset("hash", mapping={f"f{i}": f"v{i}" for i in range(10)})
+
+    async def fill_hash(r: Any) -> None:
+        await fill(r, n, lambda pipe, ids: pipe.hset("big:hash", mapping={f"field-{i}": f"value-{i}" for i in ids}))
+
+    return [
+        Row("`HSET`", lambda r: r.hset("hash", "f1", "value"), setup),
+        Row("`HGET`", lambda r: r.hget("hash", "f1")),
+        Row("`HINCRBY`", lambda r: r.hincrby("hash", "n", 1)),
+        Row("`HGETALL` (10 fields)", lambda r: r.hgetall("hash")),
+        Row(f"`HGET` ({n:,} fields)", lambda r: r.hget("big:hash", f"field-{mid}"), fill_hash),
+        Row(f"`HGETALL`, all {n:,} fields", lambda r: r.hgetall("big:hash"), calls=3),
+    ]
+
+
+def set_rows(n: int) -> list[Row]:
+    mid = n // 2
+
+    async def setup(r: Any) -> None:
+        await r.sadd("set", *[f"m{i}" for i in range(10)])
+
+    async def fill_set(r: Any) -> None:
+        await fill(r, n, lambda pipe, ids: pipe.sadd("big:set", *[f"member-{i}" for i in ids]))
+
+    return [
+        Row("`SADD`", lambda r: r.sadd("set", "m1"), setup),
+        Row("`SISMEMBER`", lambda r: r.sismember("set", "m1")),
+        Row("`SMEMBERS` (10 members)", lambda r: r.smembers("set")),
+        Row(f"`SISMEMBER` ({n:,} members)", lambda r: r.sismember("big:set", f"member-{mid}"), fill_set),
+        Row(f"`SMEMBERS`, all {n:,} members", lambda r: r.smembers("big:set"), calls=3),
+    ]
+
+
+def timeseries_rows(n: int) -> list[Row]:
+    mid = n // 2
+    clock = itertools.count(1)  # TS.ADD timestamps, so that every call appends a new sample
+    bucket = 1000
+
+    async def setup(r: Any) -> None:
+        await r.execute_command("TS.CREATE", "ts:append")
+        await r.execute_command("TS.CREATE", "ts")
+        await r.execute_command("TS.MADD", *itertools.chain.from_iterable(("ts", t, t) for t in range(1, 11)))
+
+    async def fill_series(r: Any) -> None:
+        await r.execute_command("TS.CREATE", "big:ts")
+        await fill(
+            r,
+            n,
+            lambda pipe, ids: pipe.execute_command(
+                "TS.MADD", *itertools.chain.from_iterable(("big:ts", i + 1, i % 100) for i in ids)
+            ),
+        )
+
+    return [
+        Row("`TS.ADD`", lambda r: r.execute_command("TS.ADD", "ts:append", next(clock), 1), setup),
+        Row("`TS.GET`", lambda r: r.execute_command("TS.GET", "ts")),
+        Row("`TS.RANGE` (10 samples)", lambda r: r.execute_command("TS.RANGE", "ts", "-", "+")),
+        Row(
+            f"`TS.RANGE`, 10 samples from the middle ({n:,} samples)",
+            lambda r: r.execute_command("TS.RANGE", "big:ts", mid, mid + 9),
+            fill_series,
+        ),
+        Row(
+            f"`TS.RANGE ... AGGREGATION avg {bucket}`, all {n:,} samples",
+            lambda r: r.execute_command("TS.RANGE", "big:ts", "-", "+", "AGGREGATION", "avg", bucket),
+            calls=3,
+        ),
+        Row(
+            f"`TS.RANGE - +`, all {n:,} samples",
+            lambda r: r.execute_command("TS.RANGE", "big:ts", "-", "+"),
+            calls=3,
+        ),
+    ]
+
+
+def vector(seed: int) -> list[str]:
+    rng = random.Random(seed)
+    return [f"{rng.uniform(-1, 1):.4f}" for _ in range(DIM)]
+
+
+def vectorset_rows(n: int) -> list[Row]:
+    query = vector(-1)
+    extra = vector(-2)
+
+    async def setup(r: Any) -> None:
+        for i in range(10):
+            await r.execute_command("VADD", "vset", "VALUES", DIM, *vector(i), f"e{i}")
+
+    async def fill_vectors(r: Any) -> None:
+        def add(pipe: Any, ids: range) -> None:
+            for i in ids:
+                pipe.execute_command("VADD", "big:vset", "VALUES", DIM, *vector(i), f"element-{i}")
+
+        await fill(r, n, add)
+
+    def add_remove(key: str) -> Op:
+        async def op(r: Any) -> None:
+            await r.execute_command("VADD", key, "VALUES", DIM, *extra, "extra")
+            await r.execute_command("VREM", key, "extra")
+
+        return op
+
+    def similar(key: str) -> Op:
+        return lambda r: r.execute_command("VSIM", key, "VALUES", DIM, *query, "COUNT", 10)
+
+    return [
+        Row("`VADD` + `VREM`", add_remove("vset"), setup),
+        Row("`VEMB`", lambda r: r.execute_command("VEMB", "vset", "e1")),
+        Row("`VSIM ... COUNT 10` (10 vectors)", similar("vset")),
+        Row(f"`VADD` + `VREM` ({n:,} vectors)", add_remove("big:vset"), fill_vectors),
+        Row(f"`VSIM ... COUNT 10` ({n:,} vectors)", similar("big:vset")),
     ]
 
 
@@ -269,6 +425,7 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--redis-url", default="redis://localhost:6379/15", help="real server to compare with")
     parser.add_argument("--size", type=int, default=100_000, help="elements in the large collections")
+    parser.add_argument("--vectors", type=int, default=10_000, help="vectors in the large vector set")
     args = parser.parse_args()
 
     async def real() -> Any:
@@ -306,27 +463,23 @@ async def main() -> None:
     burner_version = metadata.version("burner-redis") if BurnerRedis is not None else "not installed"
     print(f"     fakeredis {metadata.version('fakeredis')}, burner-redis {burner_version} -->")
 
-    print_table("Single commands", "µs per call", 1e6, names, await run_table(backends, single_command_rows()))
-
-    pipeline_rows: list[tuple[str, Op | None, Op]] = [
-        (f"{n:,} `SET`s in one pipeline", None, lambda r, n=n: pipeline_of(r, n)) for n in (10, 100, 1000)
+    tables = [
+        ("Stream", stream_rows(args.size)),
+        ("Pub/sub", pubsub_rows()),
+        ("Sorted set", zset_rows(args.size)),
+        ("Hash", hash_rows(args.size)),
+        ("Set", set_rows(args.size)),
+        ("Time series", timeseries_rows(args.size)),
+        ("Vector set", vectorset_rows(args.vectors)),
     ]
+    for title, rows in tables:
+        print_table(title, "µs per call", 1e6, names, await run_table(backends, rows))
+
+    pipeline_rows = [Row(f"{n:,} `SET`s in one pipeline", lambda r, n=n: pipeline_of(r, n)) for n in (10, 100, 1000)]
     results = await run_table(backends, pipeline_rows)
     for (label, row), n in zip(results.items(), (10, 100, 1000)):
         results[label] = {name: None if value is None else value / n for name, value in row.items()}
     print_table("Pipelines", "µs per command", 1e6, names, results)
-
-    large = await run_table(backends, large_rows(args.size), fixed_n=3)
-    print_table(f"Whole-collection reads, {args.size:,} elements", "ms per call", 1e3, names, large)
-
-    async def filled(make: Callable[[], Awaitable[Any]]) -> Any:
-        client = await make()
-        await fill(client, args.size)
-        return client
-
-    filled_backends = {name: (lambda make=make: filled(make)) for name, make in backends.items()}
-    needles = await run_table(filled_backends, needle_rows(args.size))
-    print_table(f"Small reads from large collections, {args.size:,} elements", "µs per call", 1e6, names, needles)
 
     async def connect_and_get(make: Callable[[], Awaitable[Any]]) -> None:
         client = await make()
@@ -353,7 +506,7 @@ async def main() -> None:
         async def op(_: Any, make: Callable[[], Awaitable[Any]] = make) -> None:
             await connect_and_get(make)
 
-        row[name] = await measure(op, None)
+        row[name], _ = await measure(op, None)
     print_table("New client", "µs per call", 1e6, names, {"Create a client, run one `GET`, close it": row})
 
 

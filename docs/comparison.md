@@ -75,7 +75,7 @@ What that means in practice:
 
 ## Performance
 
-How fast each one answers, measured with the same operations on both.
+How fast each one answers, measured with the same operations on both, one data type at a time.
 
 !!! note
 
@@ -84,73 +84,132 @@ How fast each one answers, measured with the same operations on both.
 
 ### In short
 
-- **Simple commands** such as `GET`, `SET` or `HSET` take 21–37 µs with fakeredis, against 36–42 µs for a round trip
-  to a Redis server on the same machine.
-- **Creating a client** and running its first command costs about 0.26 ms with fakeredis and 1.1–1.3 ms with a real
+- **Commands on one element**, such as `HSET`, `ZSCORE`, `SISMEMBER`, `TS.ADD` or `PUBLISH`, take 24–30 µs with
+  fakeredis, against 35–39 µs for a round trip to a Redis server on the same machine. fakeredis' sync client is
+  another 4–5 µs faster. The size of the collection makes no difference to either.
+- **Reading a whole collection** depends on how redis-py parses the reply. With redis-py's default parser, fakeredis
+  reads a 100,000-element stream, sorted set, hash, set or time series 3–12 times faster than a real server, because
+  it hands redis-py Python objects and skips the parsing. With [hiredis](https://github.com/redis/hiredis-py)
+  installed it is the other way round: the real server is 3–7 times as fast, except on `HGETALL`, where the two are
+  close.
+- **Time series and vector sets** slow down with their size in fakeredis. Reading 10 samples from the middle of a
+  100,000-sample series takes 3.1 ms, against 0.1 ms or less on Redis. On a set of 10,000 vectors, `VSIM` takes
+  0.65 ms against 0.24 ms, and adding and removing a vector 3.8 ms against 0.44 ms. On small ones the two are close.
+- **Pub/sub:** publishing a message and receiving it takes about 31 µs with fakeredis and 52–62 µs with a real
   server.
-- **Replies with many elements** depend on how redis-py parses them. With redis-py's default parser, fakeredis is
-  3–24 times faster than a real server on most 100,000-element replies, because it hands redis-py Python objects and
-  skips the parsing. With [hiredis](https://github.com/redis/hiredis-py) installed it is the other way round for most
-  of them: the real server is 2–3 times as fast as fakeredis (`HGETALL` is level), and somewhat faster on a small
-  stream read such as a 10-entry `XRANGE`.
-- **Pipelines:** a real server is faster than fakeredis here, at about 12 µs per command against 20 µs.
-- **Lua scripts** are slower in fakeredis than on a real server with either parser.
+- **Pipelines:** a real server is faster than fakeredis here, at 10–14 µs per command against about 20 µs.
+- **Creating a client** and running its first command costs about 0.2 ms with fakeredis and 0.6–0.7 ms with a real
+  server.
 
 ### What is measured
 
-|                      | What it is                                                                                                                                                                                     | How a command reaches it                                                                        |
-|----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
-| **fakeredis**        | `FakeAsyncRedis`, 2.40.0 in development: `master` at `4ad978b5` with [#614](https://github.com/cunla/fakeredis-py/pull/614) and [#615](https://github.com/cunla/fakeredis-py/pull/615) applied | redis-py encodes the command, fakeredis parses and runs it in Python and returns Python objects |
-| **fakeredis (sync)** | `FakeRedis`, the same code behind redis-py's sync client                                                                                                                                       | As above, without the event loop                                                                |
-| **Redis**            | Redis 8.10.2 in a container on the host network, reached over loopback TCP                                                                                                                     | redis-py encodes the command, the server answers over a socket, redis-py parses the reply       |
-| **Redis + hiredis**  | The same server, with the `hiredis` package installed                                                                                                                                          | As above, with the reply parsed in C                                                            |
+|                      | What it is                                                                 | How a command reaches it                                                                        |
+|----------------------|----------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------|
+| **fakeredis**        | `FakeAsyncRedis`, 2.42.0 in development: `master` at `1773ef9d`            | redis-py encodes the command, fakeredis parses and runs it in Python and returns Python objects |
+| **fakeredis (sync)** | `FakeRedis`, the same code behind redis-py's sync client                   | As above, without the event loop                                                                |
+| **Redis**            | Redis 8.10.5 in a container on the host network, reached over loopback TCP | redis-py encodes the command, the server answers over a socket, redis-py parses the reply       |
+| **Redis + hiredis**  | The same server, with the `hiredis` package installed                      | As above, with the reply parsed in C                                                            |
 
 The Redis columns use redis-py's asyncio client, so `FakeAsyncRedis` is the like-for-like comparison; the sync
 fakeredis client is listed next to it because it is what most test suites use.
 
 ### Method
 
-- Machine: 8-core arm64 Linux VM, CPython 3.14.6, redis-py 8.1.0. Measured on 2026-10-08.
+- Machine: 4-core arm64 Linux VM, CPython 3.14.6, redis-py 8.2.0, hiredis 3.5.0. Measured on 2026-12-10.
 - Each operation is awaited back to back on one connection, with no concurrency. The figure is the best of five
-  rounds, each long enough to run for about 0.15 s (three calls per round for the whole-collection reads).
-- Keys and values are short strings. The "large" collections hold 100,000 elements each.
-- The rows that read from the large collections were checked to return the same amount of data from both.
+  rounds, each long enough to run for about 0.15 s (three calls per round for the reads of a whole collection).
+- Keys and values are short strings. The large collections hold 100,000 elements each, except the vector set, which
+  holds 10,000: fakeredis' `VADD` slows down as the set grows, and building one of 100,000 would take minutes.
+  Vectors have 32 dimensions.
+- Time series and vector set commands are sent with `execute_command`, so redis-py's module reply parsers are not
+  involved on either side.
+- Every row was checked to return the same amount of data from both.
+- All times are in microseconds per call, so reading a whole collection shows as a large number: 527,000 µs is
+  0.53 s.
 
-### Single commands
+### Stream
 
-Time per call, in microseconds.
+| µs per call                                        | fakeredis | fakeredis (sync) |     Redis | Redis + hiredis |
+|----------------------------------------------------|----------:|-----------------:|----------:|----------------:|
+| `XADD` (`MAXLEN 1000`)                             |      42.0 |             36.8 |      40.1 |            39.9 |
+| `XRANGE` (10 entries)                              |      55.7 |             50.5 |       154 |            46.5 |
+| `XREAD` (10 entries)                               |      55.1 |             50.0 |       160 |            49.4 |
+| `XADD` + `XREADGROUP` + `XACK`                     |       111 |             96.3 |       136 |             122 |
+| `XRANGE - + COUNT 10` (100,000 entries)            |      55.6 |             50.8 |       153 |            45.3 |
+| `XREAD COUNT 10` from the middle (100,000 entries) |      55.7 |             51.2 |       165 |            53.2 |
+| `XRANGE - +`, all 100,000 entries                  |   369,000 |          375,000 | 1,280,000 |         128,000 |
 
-| µs per call                        | fakeredis | fakeredis (sync) | Redis | Redis + hiredis |
-|------------------------------------|----------:|-----------------:|------:|----------------:|
-| `SET`                              |      32.0 |             27.9 |  40.2 |            40.5 |
-| `SET ... EX`                       |      37.4 |             33.0 |  42.2 |            42.8 |
-| `GET`                              |      25.1 |             21.5 |  37.6 |            36.1 |
-| `MGET` (10 keys)                   |      47.7 |             43.3 |  70.6 |            44.8 |
-| `EXISTS`                           |      25.4 |             21.7 |  37.3 |            37.2 |
-| `EXPIRE`                           |      30.4 |             26.0 |  38.2 |            38.0 |
-| `TTL`                              |      24.7 |             21.0 |  36.1 |            35.7 |
-| `SET` + `DEL`                      |      59.0 |             51.0 |  76.7 |            77.3 |
-| `INCR`                             |      28.5 |             24.5 |  37.2 |            36.5 |
-| `HSET`                             |      30.7 |             27.1 |  38.2 |            37.9 |
-| `HGET`                             |      26.8 |             23.2 |  38.1 |            37.1 |
-| `HGETALL` (10 fields)              |      29.3 |             25.8 |  87.4 |            39.9 |
-| `HINCRBY`                          |      31.1 |             27.2 |  37.6 |            37.2 |
-| `SADD`                             |      27.7 |             24.0 |  37.1 |            37.2 |
-| `SISMEMBER`                        |      26.7 |             23.1 |  37.2 |            37.2 |
-| `SMEMBERS` (10 members)            |      28.4 |             24.2 |  64.1 |            38.8 |
-| `RPUSH` + `LPOP`                   |      54.3 |             46.8 |  74.2 |            74.1 |
-| `LRANGE` (10 items)                |      30.1 |             26.5 |  63.9 |            39.0 |
-| `ZADD`                             |      30.7 |             26.9 |  38.2 |            38.0 |
-| `ZSCORE`                           |      26.6 |             23.1 |  37.8 |            37.0 |
-| `ZRANGE` (10 members, with scores) |      51.0 |             47.0 |   104 |            47.7 |
-| `XADD` (`MAXLEN 1000`)             |      43.4 |             39.0 |  41.6 |            40.4 |
-| `XRANGE` (10 entries)              |      57.1 |             53.1 |   155 |            47.4 |
-| `XREAD` (10 entries)               |      53.4 |             50.0 |   161 |            51.2 |
-| `XADD` + `XREADGROUP` + `XACK`     |       113 |              101 |   142 |             127 |
-| `PUBLISH` (no subscribers)         |      26.1 |             22.3 |  37.3 |            37.7 |
-| `EVAL` (one `redis.call`)          |      59.6 |             54.3 |  39.2 |            38.2 |
+### Pub/sub
 
-For a simple command, more than half of fakeredis' time is spent in redis-py's own client code.
+| µs per call                                 | fakeredis | fakeredis (sync) | Redis | Redis + hiredis |
+|---------------------------------------------|----------:|-----------------:|------:|----------------:|
+| `PUBLISH` (no subscribers)                  |      24.7 |             20.0 |  36.5 |            36.5 |
+| `PUBLISH` + receive, one channel subscriber |      31.2 |             27.0 |  58.9 |            52.0 |
+| `PUBLISH` + receive, one pattern subscriber |      31.8 |             27.5 |  61.5 |            52.0 |
+| `SUBSCRIBE` + `UNSUBSCRIBE`                 |      49.7 |             40.6 |  90.3 |            77.1 |
+
+Receiving means the subscriber's `get_message()` returning the message. Each subscriber has its own connection.
+
+### Sorted set
+
+| µs per call                                                   | fakeredis | fakeredis (sync) |   Redis | Redis + hiredis |
+|---------------------------------------------------------------|----------:|-----------------:|--------:|----------------:|
+| `ZADD`                                                        |      29.5 |             25.0 |    36.7 |            36.7 |
+| `ZSCORE`                                                      |      25.5 |             21.4 |    36.2 |            36.4 |
+| `ZRANGE` (10 members, with scores)                            |      46.3 |             41.2 |     100 |            41.6 |
+| `ZSCORE` (100,000 members)                                    |      25.8 |             21.7 |    36.6 |            36.0 |
+| `ZRANGE 0 9` (100,000 members)                                |      35.2 |             30.5 |    65.1 |            38.8 |
+| `ZRANGEBYSCORE`, 10 members from the middle (100,000 members) |      35.8 |             30.7 |    65.5 |            39.0 |
+| `ZRANGE 0 -1 WITHSCORES`, all 100,000 members                 |   157,000 |          155,000 | 625,000 |          37,400 |
+
+### Hash
+
+| µs per call                   | fakeredis | fakeredis (sync) |   Redis | Redis + hiredis |
+|-------------------------------|----------:|-----------------:|--------:|----------------:|
+| `HSET`                        |      29.7 |             25.0 |    36.8 |            37.2 |
+| `HGET`                        |      25.7 |             21.3 |    37.3 |            36.5 |
+| `HINCRBY`                     |      30.0 |             25.3 |    36.7 |            36.3 |
+| `HGETALL` (10 fields)         |      28.9 |             24.7 |    91.3 |            38.7 |
+| `HGET` (100,000 fields)       |      26.1 |             21.7 |    37.6 |            36.3 |
+| `HGETALL`, all 100,000 fields |    42,600 |           43,200 | 527,000 |          35,700 |
+
+### Set
+
+| µs per call                     | fakeredis | fakeredis (sync) |   Redis | Redis + hiredis |
+|---------------------------------|----------:|-----------------:|--------:|----------------:|
+| `SADD`                          |      27.0 |             22.1 |    36.6 |            35.6 |
+| `SISMEMBER`                     |      25.6 |             21.3 |    36.6 |            36.0 |
+| `SMEMBERS` (10 members)         |      27.2 |             22.4 |    63.1 |            36.8 |
+| `SISMEMBER` (100,000 members)   |      26.0 |             21.4 |    36.4 |            35.9 |
+| `SMEMBERS`, all 100,000 members |    54,000 |           54,300 | 273,000 |          16,600 |
+
+### Time series
+
+| µs per call                                              | fakeredis | fakeredis (sync) |   Redis | Redis + hiredis |
+|----------------------------------------------------------|----------:|-----------------:|--------:|----------------:|
+| `TS.ADD`                                                 |      30.2 |             25.5 |    36.7 |            36.3 |
+| `TS.GET`                                                 |      24.2 |             19.6 |    38.7 |            35.5 |
+| `TS.RANGE` (10 samples)                                  |      39.4 |             34.4 |    86.1 |            37.2 |
+| `TS.RANGE`, 10 samples from the middle (100,000 samples) |     3,110 |            3,260 |     102 |            54.2 |
+| `TS.RANGE ... AGGREGATION avg 1000`, all 100,000 samples |    29,000 |           29,300 |   1,670 |           1,210 |
+| `TS.RANGE - +`, all 100,000 samples                      |   158,000 |          157,000 | 492,000 |          21,900 |
+
+A `TS.RANGE` in fakeredis looks at every sample in the series, so it slows down as the series grows even when
+it returns only 10 samples: 39 µs from a series of 10 samples, 3,110 µs from the middle of one of 100,000. The
+same goes for aggregating it. Redis finds the range without reading the rest of the series.
+
+### Vector set
+
+| µs per call                          | fakeredis | fakeredis (sync) | Redis | Redis + hiredis |
+|--------------------------------------|----------:|-----------------:|------:|----------------:|
+| `VADD` + `VREM`                      |       134 |              123 |   102 |             103 |
+| `VEMB`                               |      33.6 |             28.9 |  92.0 |            39.4 |
+| `VSIM ... COUNT 10` (10 vectors)     |       101 |             94.9 |   166 |             142 |
+| `VADD` + `VREM` (10,000 vectors)     |     3,820 |            4,060 |   438 |             445 |
+| `VSIM ... COUNT 10` (10,000 vectors) |       651 |              642 |   243 |             222 |
+
+fakeredis compares a query with every vector in the set, and adding or removing a vector also does work for
+every vector in it, so all three slow down as the set grows. Redis searches and updates an HNSW graph instead.
 
 ### Pipelines
 
@@ -158,46 +217,12 @@ Time per command, in microseconds, for `SET`s sent in one pipeline.
 
 | µs per command               | fakeredis | fakeredis (sync) | Redis | Redis + hiredis |
 |------------------------------|----------:|-----------------:|------:|----------------:|
-| 10 `SET`s in one pipeline    |      22.5 |             19.7 |  17.0 |            15.7 |
-| 100 `SET`s in one pipeline   |      20.6 |             19.1 |  12.8 |            11.4 |
-| 1,000 `SET`s in one pipeline |      20.6 |             19.3 |  11.8 |            10.3 |
+| 10 `SET`s in one pipeline    |      20.3 |             18.5 |  14.1 |            13.3 |
+| 100 `SET`s in one pipeline   |      19.4 |             18.0 |  11.0 |            10.0 |
+| 1,000 `SET`s in one pipeline |      19.8 |             18.3 |  10.7 |            9.76 |
 
 A pipeline removes the per-command round trip, which is where a real server loses most of its time. What is left for
 fakeredis is parsing and running each command in Python.
-
-### Whole-collection reads
-
-Time per call, in milliseconds, for a reply of 100,000 elements (10,000 for `MGET`).
-
-| ms per call                             | fakeredis | fakeredis (sync) | Redis | Redis + hiredis |
-|-----------------------------------------|----------:|-----------------:|------:|----------------:|
-| `LRANGE 0 -1`                           |      10.3 |             11.0 |   251 |            5.37 |
-| `SMEMBERS`                              |      25.1 |             29.2 |   267 |            13.2 |
-| `HGETALL`                               |      38.8 |             41.2 |   522 |            34.6 |
-| `ZRANGE 0 -1 WITHSCORES`                |       211 |              216 |   648 |            74.5 |
-| `XRANGE - +`                            |       378 |              382 | 1,219 |             112 |
-| `KEYS big:key:*`                        |      27.1 |             27.7 |   264 |            10.4 |
-| `MGET` (10,000 keys)                    |      29.3 |             28.8 |  34.0 |            9.47 |
-| `scan_iter(count=1000)`, whole keyspace |      77.8 |             70.1 |   285 |            32.2 |
-
-Without hiredis, a real server's time here is almost entirely redis-py parsing the reply in Python.
-
-### Small reads from large collections
-
-Time per call, in microseconds, on the same 100,000-element collections. Neither slows down with the size of
-the collection for these.
-
-| µs per call                                  | fakeredis | fakeredis (sync) | Redis | Redis + hiredis |
-|----------------------------------------------|----------:|-----------------:|------:|----------------:|
-| `GET`                                        |      25.4 |             21.8 |  38.2 |            36.1 |
-| `HGET`                                       |      27.2 |             23.6 |  38.9 |            37.1 |
-| `SISMEMBER`                                  |      27.1 |             23.5 |  37.6 |            37.2 |
-| `ZSCORE`                                     |      26.9 |             23.4 |  38.1 |            37.0 |
-| `LRANGE 0 9`                                 |      30.4 |             26.7 |  64.8 |            38.0 |
-| `ZRANGE 0 9`                                 |      36.4 |             32.2 |  67.2 |            40.0 |
-| `ZRANGEBYSCORE` (10 members from the middle) |      36.8 |             32.6 |  67.3 |            40.0 |
-| `XRANGE - + COUNT 10`                        |      57.4 |             52.8 |   155 |            46.6 |
-| `XREAD COUNT 10` (from the middle)           |      54.5 |             50.5 |   167 |            54.1 |
 
 ### New client
 
@@ -207,22 +232,22 @@ TCP connection.
 
 | µs per call                              | fakeredis | fakeredis (sync) | Redis | Redis + hiredis |
 |------------------------------------------|----------:|-----------------:|------:|----------------:|
-| Create a client, run one `GET`, close it |       264 |              252 | 1,251 |           1,095 |
+| Create a client, run one `GET`, close it |       200 |              201 |   703 |             570 |
 
 ### Running the benchmark
 
-The tables are printed by [
-`scripts/benchmark.py`](https://github.com/cunla/fakeredis-py/blob/master/scripts/benchmark.py).
-It needs a real server to compare with, and flushes the database the URL points at.
+The tables are printed by [`scripts/benchmark.py`](https://github.com/cunla/fakeredis-py/blob/master/scripts/benchmark.py).
+It needs a real server with the time series module and vector sets, which Redis 8 has, and flushes the database the
+URL points at. fakeredis needs its `vectorset` extra for the vector set rows.
 
 ```bash
 docker run -d --network host redis:8.10 redis-server --port 6398 --save "" --appendonly no
 
 # redis-py's default parser
-uv run python scripts/benchmark.py --redis-url redis://localhost:6398/15
+uv run --extra vectorset python scripts/benchmark.py --redis-url redis://localhost:6398/15
 
 # with hiredis
-uv run --with hiredis python scripts/benchmark.py --redis-url redis://localhost:6398/15
+uv run --extra vectorset --with hiredis python scripts/benchmark.py --redis-url redis://localhost:6398/15
 ```
 
 The server runs on the host network because a published container port adds a proxy hop: about 11 µs per command
