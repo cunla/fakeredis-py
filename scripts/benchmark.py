@@ -18,6 +18,7 @@ import argparse
 import asyncio
 import inspect
 import itertools
+import json
 import platform
 import random
 import time
@@ -116,19 +117,35 @@ async def measure(op: Op, client: Any, calls: int | None = None) -> tuple[float,
     return best, reply
 
 
-def leaves(reply: Any) -> int:
-    """How many scalar values a reply holds, to check that every backend returned the same amount of data."""
+def reply_size(reply: Any) -> tuple[int, int]:
+    """How many scalar values a reply holds, and how many characters they take written out."""
     if isinstance(reply, dict):
-        return sum(leaves(k) + leaves(v) for k, v in reply.items())
+        reply = [item for pair in reply.items() for item in pair]
     if isinstance(reply, (list, tuple, set)):
-        return sum(leaves(item) for item in reply)
-    return 1
+        sizes = [reply_size(item) for item in reply]
+        return sum(s[0] for s in sizes), sum(s[1] for s in sizes)
+    if reply is None:
+        return 1, 0
+    return 1, len(reply) if isinstance(reply, (bytes, str)) else len(str(reply))
+
+
+def same_size(sizes: list[tuple[int, int]]) -> bool:
+    """Whether every backend returned the same amount of data.
+
+    The value counts must match. A reply of a single value, such as a JSON document, must also be about as long on
+    every backend; longer replies are not compared by length, because numbers come back with more digits from one
+    backend than from another.
+    """
+    counts, lengths = {s[0] for s in sizes}, [s[1] for s in sizes]
+    if len(counts) > 1:
+        return False
+    return counts != {1} or not lengths or max(lengths) <= 2 * min(lengths) + 16
 
 
 async def run_table(backends: dict[str, Callable[[], Awaitable[Any]]], rows: list[Row]) -> dict[str, dict[str, Any]]:
     """Time every row on every backend, each backend on a fresh client."""
     results: dict[str, dict[str, float | None]] = {row.label: {} for row in rows}
-    sizes: dict[str, dict[str, int]] = {row.label: {} for row in rows}
+    sizes: dict[str, dict[str, tuple[int, int]]] = {row.label: {} for row in rows}
     for name, make in backends.items():
         client = await make()
         try:
@@ -137,7 +154,7 @@ async def run_table(backends: dict[str, Callable[[], Awaitable[Any]]], rows: lis
                     if row.setup is not None:
                         await row.setup(client)
                     results[row.label][name], reply = await measure(row.op, client, row.calls)
-                    sizes[row.label][name] = leaves(reply)
+                    sizes[row.label][name] = reply_size(reply)
                 except Exception as e:
                     results[row.label][name] = None
                     print(f"<!-- {name}: {row.label}: {type(e).__name__}: {e} -->")
@@ -147,7 +164,7 @@ async def run_table(backends: dict[str, Callable[[], Awaitable[Any]]], rows: lis
         finally:
             await close(client)
     for label, by_backend in sizes.items():
-        if len(set(by_backend.values())) > 1:
+        if not same_size(list(by_backend.values())):
             print(f"<!-- {label}: the replies hold different amounts of data: {by_backend} -->")
     return results
 
@@ -429,11 +446,197 @@ def vectorset_rows(n: int) -> list[Row]:
     ]
 
 
+def string_rows(n: int) -> list[Row]:
+    mid = n // 2
+    keys = [f"k{i}" for i in range(10)]
+    big_keys = [f"big:key:{i}" for i in range(0, n, 10)]
+
+    async def setup(r: Any) -> None:
+        await r.set("str", "value")
+        await r.mset({k: "value" for k in keys})
+
+    async def fill_keys(r: Any) -> None:
+        await fill(r, n, lambda pipe, ids: pipe.mset({f"big:key:{i}": f"value-{i}" for i in ids}))
+
+    return [
+        Row("`SET`", lambda r: r.set("str", "value"), setup),
+        Row("`SET ... EX`", lambda r: r.set("str", "value", ex=100)),
+        Row("`GET`", lambda r: r.get("str")),
+        Row("`INCR`", lambda r: r.incr("counter")),
+        Row("`MGET` (10 keys)", lambda r: r.mget(*keys)),
+        Row(f"`GET` ({n:,} keys in the database)", lambda r: r.get(f"big:key:{mid}"), fill_keys),
+        Row(f"`MGET`, {len(big_keys):,} keys", lambda r: r.mget(*big_keys), calls=3),
+    ]
+
+
+def list_rows(n: int) -> list[Row]:
+    mid = n // 2
+
+    async def setup(r: Any) -> None:
+        await r.rpush("list", *[f"i{i}" for i in range(10)])
+
+    async def fill_list(r: Any) -> None:
+        await fill(r, n, lambda pipe, ids: pipe.rpush("big:list", *[f"item-{i}" for i in ids]))
+
+    async def queue(r: Any) -> None:
+        await r.rpush("queue", "job")
+        await r.lpop("queue")
+
+    async def push_front(r: Any) -> None:
+        await r.lpush("big:list", "item")
+        await r.lpop("big:list")
+
+    return [
+        Row("`RPUSH` + `LPOP`", queue, setup),
+        Row("`LRANGE` (10 items)", lambda r: r.lrange("list", 0, -1)),
+        Row(f"`LRANGE 0 9` ({n:,} items)", lambda r: r.lrange("big:list", 0, 9), fill_list),
+        Row(f"`LINDEX` in the middle ({n:,} items)", lambda r: r.lindex("big:list", mid)),
+        Row(f"`LPUSH` + `LPOP` ({n:,} items)", push_front),
+        Row(f"`LRANGE 0 -1`, all {n:,} items", lambda r: r.lrange("big:list", 0, -1), calls=3),
+    ]
+
+
+def bitmap_rows(bits: int) -> list[Row]:
+    small_offsets = itertools.cycle(range(0, 128, 3))
+    big_offsets = itertools.cycle(range(0, bits, 7919))
+
+    async def setup(r: Any) -> None:
+        await r.set("bits", random.Random(0).randbytes(16))
+
+    async def fill_bitmaps(r: Any) -> None:
+        await r.set("big:bits", random.Random(1).randbytes(bits // 8))
+        await r.set("big:bits2", random.Random(2).randbytes(bits // 8))
+
+    return [
+        Row("`SETBIT`", lambda r: r.setbit("bits", next(small_offsets), 1), setup),
+        Row("`GETBIT`", lambda r: r.getbit("bits", 7)),
+        Row("`BITCOUNT` (128 bits)", lambda r: r.bitcount("bits")),
+        Row(f"`SETBIT` ({bits:,} bits)", lambda r: r.setbit("big:bits", next(big_offsets), 1), fill_bitmaps),
+        Row(f"`GETBIT` ({bits:,} bits)", lambda r: r.getbit("big:bits", bits // 2)),
+        Row(f"`BITCOUNT`, all {bits:,} bits", lambda r: r.bitcount("big:bits")),
+        Row(
+            f"`BITOP AND` of two bitmaps of {bits:,} bits", lambda r: r.bitop("AND", "big:and", "big:bits", "big:bits2")
+        ),
+    ]
+
+
+def hyperloglog_rows(n: int) -> list[Row]:
+    new = itertools.count()
+
+    async def setup(r: Any) -> None:
+        await r.pfadd("hll", *[f"e{i}" for i in range(10)])
+
+    async def fill_hlls(r: Any) -> None:
+        await fill(r, n, lambda pipe, ids: pipe.pfadd("big:hll", *[f"element-{i}" for i in ids]))
+        await fill(r, n, lambda pipe, ids: pipe.pfadd("big:hll2", *[f"other-{i}" for i in ids]))
+
+    return [
+        Row("`PFADD` (a new element)", lambda r: r.pfadd("hll:append", f"new-{next(new)}"), setup),
+        Row("`PFCOUNT` (10 elements)", lambda r: r.pfcount("hll")),
+        Row(f"`PFCOUNT` ({n:,} elements)", lambda r: r.pfcount("big:hll"), fill_hlls),
+        Row(f"`PFCOUNT` of two keys, {n:,} elements each", lambda r: r.pfcount("big:hll", "big:hll2")),
+        Row(
+            f"`PFMERGE` of two keys, {n:,} elements each",
+            lambda r: r.pfmerge("big:merged", "big:hll", "big:hll2"),
+            calls=3,
+        ),
+    ]
+
+
+def geo_rows(n: int) -> list[Row]:
+    rng = random.Random(0)
+    # spread over one degree of longitude and of latitude, around London: about 13 members per km²
+    places = [(round(rng.uniform(-0.5, 0.5), 6), round(rng.uniform(51.0, 52.0), 6)) for _ in range(n)]
+
+    async def setup(r: Any) -> None:
+        await r.geoadd("geo", [v for i in range(10) for v in (round(-0.009 * i, 6), 51.5, f"p{i}")])
+
+    async def fill_geo(r: Any) -> None:
+        await fill(r, n, lambda pipe, ids: pipe.geoadd("big:geo", [v for i in ids for v in (*places[i], f"place-{i}")]))
+
+    def nearest(key: str) -> Op:
+        return lambda r: r.geosearch(key, longitude=0.0, latitude=51.5, radius=2, unit="km", sort="ASC", count=10)
+
+    return [
+        Row("`GEOADD`", lambda r: r.geoadd("geo", [0.0, 51.5, "p0"]), setup),
+        Row("`GEOPOS`", lambda r: r.geopos("geo", "p1")),
+        Row("`GEODIST`", lambda r: r.geodist("geo", "p1", "p2", unit="km")),
+        Row("`GEOSEARCH ... BYRADIUS 2 km ASC COUNT 10` (10 members)", nearest("geo")),
+        Row(f"`GEOPOS` ({n:,} members)", lambda r: r.geopos("big:geo", f"place-{n // 2}"), fill_geo),
+        Row(f"`GEOSEARCH ... BYRADIUS 2 km ASC COUNT 10` ({n:,} members)", nearest("big:geo")),
+    ]
+
+
+def json_rows(n: int) -> list[Row]:
+    mid = n // 2
+    small = json.dumps({"name": "fakeredis", "count": 0, "tags": ["a", "b", "c"], "nested": {"a": {"b": 1}}})
+    big = json.dumps({"items": [{"id": i, "name": f"item-{i}"} for i in range(n)]})
+
+    async def setup(r: Any) -> None:
+        await r.execute_command("JSON.SET", "doc", "$", small)
+
+    async def fill_doc(r: Any) -> None:
+        await r.execute_command("JSON.SET", "big:doc", "$", big)
+
+    def append_pop(key: str, path: str) -> Op:
+        async def op(r: Any) -> None:
+            await r.execute_command("JSON.ARRAPPEND", key, path, '"x"')
+            await r.execute_command("JSON.ARRPOP", key, path)
+
+        return op
+
+    return [
+        Row("`JSON.SET` (a small document)", lambda r: r.execute_command("JSON.SET", "doc", "$", small), setup),
+        Row("`JSON.GET .` (a small document)", lambda r: r.execute_command("JSON.GET", "doc", ".")),
+        Row("`JSON.GET $.nested.a.b`", lambda r: r.execute_command("JSON.GET", "doc", "$.nested.a.b")),
+        Row("`JSON.NUMINCRBY`", lambda r: r.execute_command("JSON.NUMINCRBY", "doc", "$.count", 1)),
+        Row("`JSON.ARRAPPEND` + `JSON.ARRPOP`", append_pop("doc", "$.tags")),
+        Row(
+            f"`JSON.GET` of one value ({n:,}-element array)",
+            lambda r: r.execute_command("JSON.GET", "big:doc", f"$.items[{mid}].name"),
+            fill_doc,
+        ),
+        Row(
+            f"`JSON.NUMINCRBY` of one value ({n:,}-element array)",
+            lambda r: r.execute_command("JSON.NUMINCRBY", "big:doc", f"$.items[{mid}].id", 1),
+        ),
+        Row(f"`JSON.ARRAPPEND` + `JSON.ARRPOP` ({n:,}-element array)", append_pop("big:doc", "$.items")),
+        Row(
+            f"`JSON.GET .`, the whole document ({n:,}-element array)",
+            lambda r: r.execute_command("JSON.GET", "big:doc", "."),
+            calls=3,
+        ),
+    ]
+
+
+def topk_rows() -> list[Row]:
+    items = itertools.cycle([f"item-{i}" for i in range(1000)])
+
+    async def setup(r: Any) -> None:
+        await r.execute_command("TOPK.RESERVE", "topk", 10, 1000, 7, 0.9)
+        for i in range(100):
+            await r.execute_command("TOPK.INCRBY", "topk", f"item-{i}", i + 1)
+
+    return [
+        Row("`TOPK.ADD` (one item)", lambda r: r.execute_command("TOPK.ADD", "topk", next(items)), setup),
+        Row(
+            "`TOPK.ADD` (100 items)",
+            lambda r: r.execute_command("TOPK.ADD", "topk", *[next(items) for _ in range(100)]),
+        ),
+        Row("`TOPK.INCRBY` (by 1)", lambda r: r.execute_command("TOPK.INCRBY", "topk", next(items), 1)),
+        Row("`TOPK.INCRBY` (by 1,000)", lambda r: r.execute_command("TOPK.INCRBY", "topk", next(items), 1000)),
+        Row("`TOPK.QUERY`", lambda r: r.execute_command("TOPK.QUERY", "topk", "item-99")),
+        Row("`TOPK.LIST`", lambda r: r.execute_command("TOPK.LIST", "topk")),
+    ]
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--redis-url", default="redis://localhost:6379/15", help="real server to compare with")
     parser.add_argument("--size", type=int, default=100_000, help="elements in the large collections")
     parser.add_argument("--vectors", type=int, default=10_000, help="vectors in the large vector set")
+    parser.add_argument("--bits", type=int, default=1_000_000, help="bits in the large bitmaps")
+    parser.add_argument("--only", help='comma-separated titles of the tables to run, e.g. "Geo,Top-K"; default: all')
     args = parser.parse_args()
 
     probe = redis.Redis.from_url(args.redis_url)
@@ -475,51 +678,65 @@ async def main() -> None:
     burner_version = metadata.version("burner-redis") if BurnerRedis is not None else "not installed"
     print(f"     fakeredis {metadata.version('fakeredis')}, burner-redis {burner_version} -->")
 
-    tables = [
-        ("Stream", stream_rows(args.size)),
-        ("Pub/sub", pubsub_rows()),
-        ("Sorted set", zset_rows(args.size)),
-        ("Hash", hash_rows(args.size)),
-        ("Set", set_rows(args.size)),
-        ("Time series", timeseries_rows(args.size)),
-        ("Vector set", vectorset_rows(args.vectors)),
-    ]
-    for title, rows in tables:
-        print_table(title, "µs per call", 1e6, names, await run_table(backends, rows))
+    async def pipelines() -> None:
+        rows = [Row(f"{n:,} `SET`s in one pipeline", lambda r, n=n: pipeline_of(r, n)) for n in (10, 100, 1000)]
+        results = await run_table(backends, rows)
+        for (label, row), n in zip(results.items(), (10, 100, 1000)):
+            results[label] = {name: None if value is None else value / n for name, value in row.items()}
+        print_table("Pipelines", "µs per command", 1e6, names, results)
 
-    pipeline_rows = [Row(f"{n:,} `SET`s in one pipeline", lambda r, n=n: pipeline_of(r, n)) for n in (10, 100, 1000)]
-    results = await run_table(backends, pipeline_rows)
-    for (label, row), n in zip(results.items(), (10, 100, 1000)):
-        results[label] = {name: None if value is None else value / n for name, value in row.items()}
-    print_table("Pipelines", "µs per command", 1e6, names, results)
+    async def new_client() -> None:
+        server_for_new_clients = fakeredis.FakeServer(version=(8,))
 
-    async def connect_and_get(make: Callable[[], Awaitable[Any]]) -> None:
-        client = await make()
-        await client.get("str")
-        await close(client)
+        async def new_real() -> Any:
+            return redis.asyncio.Redis.from_url(args.redis_url)
 
-    server_for_new_clients = fakeredis.FakeServer(version=(8,))
+        async def new_fake_async() -> Any:
+            return fakeredis.FakeAsyncRedis(server=server_for_new_clients)
 
-    async def new_real() -> Any:
-        return redis.asyncio.Redis.from_url(args.redis_url)
+        async def new_fake_sync() -> Any:
+            return SyncAdapter(fakeredis.FakeRedis(server=server_for_new_clients))
 
-    async def new_fake_async() -> Any:
-        return fakeredis.FakeAsyncRedis(server=server_for_new_clients)
+        makers = {"fakeredis": new_fake_async, "fakeredis (sync)": new_fake_sync, real_name: new_real}
+        if BurnerRedis is not None:
+            makers["burner-redis"] = burner
+        row: dict[str, float | None] = {}
+        for name, make in makers.items():
 
-    async def new_fake_sync() -> Any:
-        return SyncAdapter(fakeredis.FakeRedis(server=server_for_new_clients))
+            async def op(_: Any, make: Callable[[], Awaitable[Any]] = make) -> None:
+                client = await make()
+                await client.get("str")
+                await close(client)
 
-    makers = {"fakeredis": new_fake_async, "fakeredis (sync)": new_fake_sync, real_name: new_real}
-    if BurnerRedis is not None:
-        makers["burner-redis"] = burner
-    row: dict[str, float | None] = {}
-    for name, make in makers.items():
+            row[name], _ = await measure(op, None)
+        print_table("New client", "µs per call", 1e6, names, {"Create a client, run one `GET`, close it": row})
 
-        async def op(_: Any, make: Callable[[], Awaitable[Any]] = make) -> None:
-            await connect_and_get(make)
-
-        row[name], _ = await measure(op, None)
-    print_table("New client", "µs per call", 1e6, names, {"Create a client, run one `GET`, close it": row})
+    tables: dict[str, Callable[[], list[Row]]] = {
+        "Stream": lambda: stream_rows(args.size),
+        "Pub/sub": pubsub_rows,
+        "Sorted set": lambda: zset_rows(args.size),
+        "Hash": lambda: hash_rows(args.size),
+        "Set": lambda: set_rows(args.size),
+        "Strings": lambda: string_rows(args.size),
+        "Lists": lambda: list_rows(args.size),
+        "Bitmap": lambda: bitmap_rows(args.bits),
+        "HyperLogLog": lambda: hyperloglog_rows(args.size),
+        "Geo": lambda: geo_rows(args.size),
+        "JSON": lambda: json_rows(args.size),
+        "Time series": lambda: timeseries_rows(args.size),
+        "Top-K": topk_rows,
+        "Vector set": lambda: vectorset_rows(args.vectors),
+    }
+    special = {"Pipelines": pipelines, "New client": new_client}
+    selected = [*tables, *special] if args.only is None else [s.strip() for s in args.only.split(",")]
+    unknown = [s for s in selected if s not in tables and s not in special]
+    if unknown:
+        parser.error(f"unknown tables {unknown}; choose from {[*tables, *special]}")
+    for title in selected:
+        if title in special:
+            await special[title]()
+        else:
+            print_table(title, "µs per call", 1e6, names, await run_table(backends, tables[title]()))
 
 
 if __name__ == "__main__":
