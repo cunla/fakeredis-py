@@ -35,8 +35,9 @@ on:
         description: "Server to test against"
         type: choice
         required: true
-        default: "redis:8.10"
+        default: "redis:8.12"
         options:
+          - "redis:8.12"
           - "redis:8.10"
           - "redis:8.8"
           - "redis:8.4"
