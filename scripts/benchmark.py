@@ -152,14 +152,20 @@ async def run_table(backends: dict[str, Callable[[], Awaitable[Any]]], rows: lis
     return results
 
 
+def three_figures(number: float) -> str:
+    if number >= 1000:
+        return f"{float(f'{number:.3g}'):,.0f}"
+    return f"{number:.0f}" if number >= 100 else f"{number:.1f}" if number >= 10 else f"{number:.2f}"
+
+
 def format_cell(value: float | None, scale: float) -> str:
-    """Three significant figures."""
+    """Three significant figures. In a microsecond table, 1,000 µs and more are shown in milliseconds, marked "ms"."""
     if value is None:
         return NA
     scaled = value * scale
-    if scaled >= 1000:
-        return f"{float(f'{scaled:.3g}'):,.0f}"
-    return f"{scaled:.0f}" if scaled >= 100 else f"{scaled:.1f}" if scaled >= 10 else f"{scaled:.2f}"
+    if scale == 1e6 and scaled >= 999.5:  # what rounds to 1,000 µs or more
+        return three_figures(scaled / 1000) + "ms"
+    return three_figures(scaled)
 
 
 def print_table(title: str, unit: str, scale: float, backends: list[str], results: dict[str, dict[str, Any]]):

@@ -132,20 +132,19 @@ same client, so the only difference between their columns is the server.
 - Time series and vector set commands are sent with `execute_command`, so redis-py's module reply parsers are not
   involved on either side.
 - Every row was checked to return the same amount of data from fakeredis and from each server.
-- All times are in microseconds per call, so reading a whole collection shows as a large number: 527,000 µs is
-  0.53 s.
+- Times are in microseconds per call. Those of 1,000 µs or more are given in milliseconds and marked "ms".
 
 ### Stream
 
-| µs per call                                        | fakeredis | fakeredis (sync) |     Redis | Redis + hiredis |    Valkey | Valkey + hiredis |
-|----------------------------------------------------|----------:|-----------------:|----------:|----------------:|----------:|-----------------:|
-| `XADD` (`MAXLEN 1000`)                             |      42.0 |             36.8 |      40.1 |            39.9 |      39.8 |             39.9 |
-| `XRANGE` (10 entries)                              |      55.7 |             50.5 |       154 |            46.5 |       154 |             45.9 |
-| `XREAD` (10 entries)                               |      55.1 |             50.0 |       160 |            49.4 |       160 |             48.5 |
-| `XADD` + `XREADGROUP` + `XACK`                     |       111 |             96.3 |       136 |             122 |       134 |              122 |
-| `XRANGE - + COUNT 10` (100,000 entries)            |      55.6 |             50.8 |       153 |            45.3 |       154 |             45.0 |
-| `XREAD COUNT 10` from the middle (100,000 entries) |      55.7 |             51.2 |       165 |            53.2 |       163 |             51.2 |
-| `XRANGE - +`, all 100,000 entries                  |   369,000 |          375,000 | 1,280,000 |         128,000 | 1,280,000 |          121,000 |
+| µs per call                                        | fakeredis | fakeredis (sync) |   Redis | Redis + hiredis |  Valkey | Valkey + hiredis |
+|----------------------------------------------------|----------:|-----------------:|--------:|----------------:|--------:|-----------------:|
+| `XADD` (`MAXLEN 1000`)                             |      42.0 |             36.8 |    40.1 |            39.9 |    39.8 |             39.9 |
+| `XRANGE` (10 entries)                              |      55.7 |             50.5 |     154 |            46.5 |     154 |             45.9 |
+| `XREAD` (10 entries)                               |      55.1 |             50.0 |     160 |            49.4 |     160 |             48.5 |
+| `XADD` + `XREADGROUP` + `XACK`                     |       111 |             96.3 |     136 |             122 |     134 |              122 |
+| `XRANGE - + COUNT 10` (100,000 entries)            |      55.6 |             50.8 |     153 |            45.3 |     154 |             45.0 |
+| `XREAD COUNT 10` from the middle (100,000 entries) |      55.7 |             51.2 |     165 |            53.2 |     163 |             51.2 |
+| `XRANGE - +`, all 100,000 entries                  |     369ms |            375ms | 1,280ms |           128ms | 1,280ms |            121ms |
 
 ### Pub/sub
 
@@ -160,53 +159,53 @@ Receiving means the subscriber's `get_message()` returning the message. Each sub
 
 ### Sorted set
 
-| µs per call                                                   | fakeredis | fakeredis (sync) |   Redis | Redis + hiredis |  Valkey | Valkey + hiredis |
-|---------------------------------------------------------------|----------:|-----------------:|--------:|----------------:|--------:|-----------------:|
-| `ZADD`                                                        |      29.5 |             25.0 |    36.7 |            36.7 |    36.6 |             37.5 |
-| `ZSCORE`                                                      |      25.5 |             21.4 |    36.2 |            36.4 |    36.2 |             36.7 |
-| `ZRANGE` (10 members, with scores)                            |      46.3 |             41.2 |     100 |            41.6 |    99.8 |             42.1 |
-| `ZSCORE` (100,000 members)                                    |      25.8 |             21.7 |    36.6 |            36.0 |    36.6 |             36.8 |
-| `ZRANGE 0 9` (100,000 members)                                |      35.2 |             30.5 |    65.1 |            38.8 |    64.7 |             39.2 |
-| `ZRANGEBYSCORE`, 10 members from the middle (100,000 members) |      35.8 |             30.7 |    65.5 |            39.0 |    65.4 |             39.8 |
-| `ZRANGE 0 -1 WITHSCORES`, all 100,000 members                 |   157,000 |          155,000 | 625,000 |          37,400 | 617,000 |           37,400 |
+| µs per call                                                   | fakeredis | fakeredis (sync) | Redis | Redis + hiredis | Valkey | Valkey + hiredis |
+|---------------------------------------------------------------|----------:|-----------------:|------:|----------------:|-------:|-----------------:|
+| `ZADD`                                                        |      29.5 |             25.0 |  36.7 |            36.7 |   36.6 |             37.5 |
+| `ZSCORE`                                                      |      25.5 |             21.4 |  36.2 |            36.4 |   36.2 |             36.7 |
+| `ZRANGE` (10 members, with scores)                            |      46.3 |             41.2 |   100 |            41.6 |   99.8 |             42.1 |
+| `ZSCORE` (100,000 members)                                    |      25.8 |             21.7 |  36.6 |            36.0 |   36.6 |             36.8 |
+| `ZRANGE 0 9` (100,000 members)                                |      35.2 |             30.5 |  65.1 |            38.8 |   64.7 |             39.2 |
+| `ZRANGEBYSCORE`, 10 members from the middle (100,000 members) |      35.8 |             30.7 |  65.5 |            39.0 |   65.4 |             39.8 |
+| `ZRANGE 0 -1 WITHSCORES`, all 100,000 members                 |     157ms |            155ms | 625ms |          37.4ms |  617ms |           37.4ms |
 
 ### Hash
 
-| µs per call                   | fakeredis | fakeredis (sync) |   Redis | Redis + hiredis |  Valkey | Valkey + hiredis |
-|-------------------------------|----------:|-----------------:|--------:|----------------:|--------:|-----------------:|
-| `HSET`                        |      29.7 |             25.0 |    36.8 |            37.2 |    36.4 |             36.7 |
-| `HGET`                        |      25.7 |             21.3 |    37.3 |            36.5 |    36.8 |             36.2 |
-| `HINCRBY`                     |      30.0 |             25.3 |    36.7 |            36.3 |    36.1 |             36.5 |
-| `HGETALL` (10 fields)         |      28.9 |             24.7 |    91.3 |            38.7 |    91.3 |             38.9 |
-| `HGET` (100,000 fields)       |      26.1 |             21.7 |    37.6 |            36.3 |    37.1 |             36.3 |
-| `HGETALL`, all 100,000 fields |    42,600 |           43,200 | 527,000 |          35,700 | 521,000 |           35,000 |
+| µs per call                   | fakeredis | fakeredis (sync) | Redis | Redis + hiredis | Valkey | Valkey + hiredis |
+|-------------------------------|----------:|-----------------:|------:|----------------:|-------:|-----------------:|
+| `HSET`                        |      29.7 |             25.0 |  36.8 |            37.2 |   36.4 |             36.7 |
+| `HGET`                        |      25.7 |             21.3 |  37.3 |            36.5 |   36.8 |             36.2 |
+| `HINCRBY`                     |      30.0 |             25.3 |  36.7 |            36.3 |   36.1 |             36.5 |
+| `HGETALL` (10 fields)         |      28.9 |             24.7 |  91.3 |            38.7 |   91.3 |             38.9 |
+| `HGET` (100,000 fields)       |      26.1 |             21.7 |  37.6 |            36.3 |   37.1 |             36.3 |
+| `HGETALL`, all 100,000 fields |    42.6ms |           43.2ms | 527ms |          35.7ms |  521ms |           35.0ms |
 
 ### Set
 
-| µs per call                     | fakeredis | fakeredis (sync) |   Redis | Redis + hiredis |  Valkey | Valkey + hiredis |
-|---------------------------------|----------:|-----------------:|--------:|----------------:|--------:|-----------------:|
-| `SADD`                          |      27.0 |             22.1 |    36.6 |            35.6 |    35.3 |             36.7 |
-| `SISMEMBER`                     |      25.6 |             21.3 |    36.6 |            36.0 |    35.6 |             36.9 |
-| `SMEMBERS` (10 members)         |      27.2 |             22.4 |    63.1 |            36.8 |    62.3 |             37.7 |
-| `SISMEMBER` (100,000 members)   |      26.0 |             21.4 |    36.4 |            35.9 |    35.9 |             36.5 |
-| `SMEMBERS`, all 100,000 members |    54,000 |           54,300 | 273,000 |          16,600 | 266,000 |           17,200 |
+| µs per call                     | fakeredis | fakeredis (sync) | Redis | Redis + hiredis | Valkey | Valkey + hiredis |
+|---------------------------------|----------:|-----------------:|------:|----------------:|-------:|-----------------:|
+| `SADD`                          |      27.0 |             22.1 |  36.6 |            35.6 |   35.3 |             36.7 |
+| `SISMEMBER`                     |      25.6 |             21.3 |  36.6 |            36.0 |   35.6 |             36.9 |
+| `SMEMBERS` (10 members)         |      27.2 |             22.4 |  63.1 |            36.8 |   62.3 |             37.7 |
+| `SISMEMBER` (100,000 members)   |      26.0 |             21.4 |  36.4 |            35.9 |   35.9 |             36.5 |
+| `SMEMBERS`, all 100,000 members |    54.0ms |           54.3ms | 273ms |          16.6ms |  266ms |           17.2ms |
 
 fakeredis' time for `SMEMBERS` on 100,000 members changed from one run to the next, more than any other row: 54,
 27, 24 and 54 ms over four runs. The table shows the Redis run without hiredis, like the other fakeredis figures.
 
 ### Time series
 
-| µs per call                                              | fakeredis | fakeredis (sync) |   Redis | Redis + hiredis |
-|----------------------------------------------------------|----------:|-----------------:|--------:|----------------:|
-| `TS.ADD`                                                 |      30.2 |             25.5 |    36.7 |            36.3 |
-| `TS.GET`                                                 |      24.2 |             19.6 |    38.7 |            35.5 |
-| `TS.RANGE` (10 samples)                                  |      39.4 |             34.4 |    86.1 |            37.2 |
-| `TS.RANGE`, 10 samples from the middle (100,000 samples) |     3,110 |            3,260 |     102 |            54.2 |
-| `TS.RANGE ... AGGREGATION avg 1000`, all 100,000 samples |    29,000 |           29,300 |   1,670 |           1,210 |
-| `TS.RANGE - +`, all 100,000 samples                      |   158,000 |          157,000 | 492,000 |          21,900 |
+| µs per call                                              | fakeredis | fakeredis (sync) |  Redis | Redis + hiredis |
+|----------------------------------------------------------|----------:|-----------------:|-------:|----------------:|
+| `TS.ADD`                                                 |      30.2 |             25.5 |   36.7 |            36.3 |
+| `TS.GET`                                                 |      24.2 |             19.6 |   38.7 |            35.5 |
+| `TS.RANGE` (10 samples)                                  |      39.4 |             34.4 |   86.1 |            37.2 |
+| `TS.RANGE`, 10 samples from the middle (100,000 samples) |    3.11ms |           3.26ms |    102 |            54.2 |
+| `TS.RANGE ... AGGREGATION avg 1000`, all 100,000 samples |    29.0ms |           29.3ms | 1.67ms |          1.21ms |
+| `TS.RANGE - +`, all 100,000 samples                      |     158ms |            157ms |  492ms |          21.9ms |
 
 A `TS.RANGE` in fakeredis looks at every sample in the series, so it slows down as the series grows even when
-it returns only 10 samples: 39 µs from a series of 10 samples, 3,110 µs from the middle of one of 100,000. The
+it returns only 10 samples: 39 µs from a series of 10 samples, 3.11 ms from the middle of one of 100,000. The
 same goes for aggregating it. Redis finds the range without reading the rest of the series. Valkey has no time series
 commands, so it is not in this table.
 
@@ -217,7 +216,7 @@ commands, so it is not in this table.
 | `VADD` + `VREM`                      |       134 |              123 |   102 |             103 |
 | `VEMB`                               |      33.6 |             28.9 |  92.0 |            39.4 |
 | `VSIM ... COUNT 10` (10 vectors)     |       101 |             94.9 |   166 |             142 |
-| `VADD` + `VREM` (10,000 vectors)     |     3,820 |            4,060 |   438 |             445 |
+| `VADD` + `VREM` (10,000 vectors)     |    3.82ms |           4.06ms |   438 |             445 |
 | `VSIM ... COUNT 10` (10,000 vectors) |       651 |              642 |   243 |             222 |
 
 fakeredis compares a query with every vector in the set, and adding or removing a vector also does work for
