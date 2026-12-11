@@ -10,7 +10,7 @@ from packaging.version import Version
 from fakeredis._typing import ClientType
 from test import testtools
 from test.conftest import ServerDetails
-from test.testtools import raw_command, resp_conversion, resp_conversion_from_resp2
+from test.testtools import RESPONSE_ERRORS, raw_command, resp_conversion, resp_conversion_from_resp2
 
 REDIS_VERSION = Version(redis.__version__)
 
@@ -113,6 +113,23 @@ def test_zrange_with_bylex(r: ClientType):
     assert r.zrange("foo", b"+", b"-", bylex=True) == []
     assert r.zrange("foo", b"+", b"[three_a", bylex=True) == []
     assert r.zrange("foo", b"[o", b"-", bylex=True) == []
+
+
+@pytest.mark.unsupported_server_types("dragonfly")  # Dragonfly returns the scores
+@pytest.mark.parametrize(
+    "args",
+    [
+        pytest.param(("z", "[a", "[b", "BYLEX", "WITHSCORES"), id="withscores-last"),
+        pytest.param(("z", "[a", "[b", "WITHSCORES", "BYLEX"), id="withscores-first"),
+        pytest.param(("z", "[b", "[a", "BYLEX", "REV", "LIMIT", "0", "1", "WITHSCORES"), id="rev-limit"),
+        pytest.param(("missing", "[a", "[b", "BYLEX", "WITHSCORES"), id="missing-key"),
+    ],
+)
+def test_zrange_bylex_rejects_withscores(r: ClientType, args: tuple[str, ...]):
+    """ZRANGE refuses WITHSCORES with BYLEX, wherever it comes and before reading the key (#662)."""
+    r.zadd("z", {"a": 0, "b": 0})
+    with pytest.raises(RESPONSE_ERRORS, match="^syntax error, WITHSCORES not supported in combination with BYLEX$"):
+        raw_command(r, "ZRANGE", *args)
 
 
 def test_zrange_with_byscore(r: ClientType):
@@ -1313,6 +1330,31 @@ def test_zrangestore(r: ClientType):
     assert r.zrange("a", "[a2", "(a3", bylex=True, offset=0, num=1) == [b"a2"]
     assert r.zrangestore("b", "a", "[a2", "(a3", bylex=True, offset=0, num=1)
     assert r.zrange("b", 0, -1) == [b"a2"]
+
+
+@pytest.mark.unsupported_server_types("dragonfly")  # Dragonfly accepts WITHSCORES and stores the range
+@pytest.mark.parametrize(
+    "range_args",
+    [
+        pytest.param(("0", "-1"), id="by-index"),
+        pytest.param(("-inf", "+inf", "BYSCORE"), id="byscore"),
+        pytest.param(("[a", "[b", "BYLEX"), id="bylex"),
+    ],
+)
+def test_zrangestore_rejects_withscores(r: ClientType, range_args: tuple[str, ...]):
+    """WITHSCORES is not an argument of ZRANGESTORE: a syntax error, and the destination is left alone (#662)."""
+    r.zadd("z", {"a": 0, "b": 0})
+    r.zadd("existing", {"x": 5})
+    for dest in ("new", "existing"):
+        with pytest.raises(RESPONSE_ERRORS, match="^syntax error$"):
+            raw_command(r, "ZRANGESTORE", dest, "z", *range_args, "WITHSCORES")
+    assert r.exists("new") == 0
+    assert r.zrange("existing", 0, -1) == [b"x"]
+    assert r.zscore("existing", "x") == 5.0
+    # The arguments are checked before the source is read.
+    with pytest.raises(RESPONSE_ERRORS, match="^syntax error$"):
+        raw_command(r, "ZRANGESTORE", "new", "missing", *range_args, "WITHSCORES")
+    assert r.exists("new") == 0
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")

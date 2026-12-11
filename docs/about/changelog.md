@@ -29,6 +29,8 @@ toc_depth: 2
   registration wins, instead of failing with `Function already exists in the library`
 - fix: `PFADD key` without elements creates an empty HyperLogLog, and `PFMERGE` creates its destination when every
   source is missing, as Redis does (#670)
+- fix: `ZRANGESTORE ... WITHSCORES` and `ZRANGE ... BYLEX WITHSCORES` fail with Redis' syntax errors instead of a
+  Python `TypeError`, storing the range, or returning members without scores (#662)
 
 ### 🧰 Maintenance
 

@@ -25,6 +25,9 @@ from fakeredis._helpers import SimpleError, casematch, fix_range, null_terminate
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import AfterAny, BeforeAny, ExpiringMembersSet, ZSet
 
+ZRANGE_LIMIT_WITHOUT_BY_MSG = "ERR syntax error, LIMIT is only supported in combination with either BYSCORE or BYLEX"
+ZRANGE_BYLEX_WITHSCORES_MSG = "ERR syntax error, WITHSCORES not supported in combination with BYLEX"
+
 SORTED_SET_METHODS = {
     "ZUNIONSTORE": lambda s1, s2: s1 | s2,
     "ZUNION": lambda s1, s2: s1 | s2,
@@ -305,14 +308,21 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         items = self._limit_items(items, offset, count)
         return items
 
-    def _zrange_args(self, key: CommandItem, start: bytes, stop: bytes, *args: bytes) -> list[Any]:
-        (bylex, byscore, rev, (offset, count), withscores), _ = extract_args(
-            args, ("bylex", "byscore", "rev", "++limit", "withscores")
-        )
+    def _zrange_args(self, key: CommandItem, start: bytes, stop: bytes, *args: bytes, store: bool = False) -> list[Any]:
+        if store:
+            # WITHSCORES is not an argument of ZRANGESTORE, so extract_args rejects it as unknown, where it stands.
+            (bylex, byscore, rev, (offset, count)), _ = extract_args(args, ("bylex", "byscore", "rev", "++limit"))
+            withscores = False
+        else:
+            (bylex, byscore, rev, (offset, count), withscores), _ = extract_args(
+                args, ("bylex", "byscore", "rev", "++limit", "withscores")
+            )
         if offset is not None and not bylex and not byscore:
-            raise SimpleError(msgs.SYNTAX_ERROR_LIMIT_ONLY_WITH_MSG)
+            raise SimpleError(ZRANGE_LIMIT_WITHOUT_BY_MSG)
         if bylex and byscore:
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
+        if bylex and withscores:
+            raise SimpleError(ZRANGE_BYLEX_WITHSCORES_MSG)
 
         offset = offset or 0
         count = -1 if count is None else count
@@ -333,7 +343,7 @@ class SortedSetCommandsMixin(CommandsMixinBase):
 
     @command((Key(ZSet), Key(ZSet), bytes, bytes), (bytes,))
     def zrangestore(self, dest: CommandItem, src: CommandItem, start: bytes, stop: bytes, *args: bytes) -> int:
-        results_list = self._zrange_args(src, start, stop, *args)
+        results_list = self._zrange_args(src, start, stop, *args, store=True)
         res = ZSet()
         for item in results_list:
             res.add(item, src.value.get(item))
