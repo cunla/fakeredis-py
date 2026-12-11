@@ -24,6 +24,8 @@ toc_depth: 2
 - fix: `JSON.GET key` without a path returns the whole document instead of `{}`, as Redis does (#667)
 - fix: on Redis 8.12+, a library that registers the same function name twice (in any case) loads, and the last
   registration wins, instead of failing with `Function already exists in the library`
+- fix: `PFADD key` without elements creates an empty HyperLogLog, and `PFMERGE` creates its destination when every
+  source is missing, as Redis does (#670)
 
 ### 🧰 Maintenance
 
