@@ -24,6 +24,10 @@ toc_depth: 2
 - fix: `JSON.GET key` without a path returns the whole document instead of `{}`, as Redis does (#667)
 - fix: on Redis 8.12+, a library that registers the same function name twice (in any case) loads, and the last
   registration wins, instead of failing with `Function already exists in the library`
+- fix: HyperLogLogs are no longer sets underneath, so an empty one is still a key: `PFADD key` without elements creates
+  it and returns 1, and `PFMERGE` creates the destination even when every source is missing (#670). `PFMERGE` also
+  keeps what the destination already held, and its TTL, and accepts no sources. `TYPE` reports `string`, and set and
+  HyperLogLog commands reply `WRONGTYPE` on each other's keys, as in Redis
 
 ### 🧰 Maintenance
 

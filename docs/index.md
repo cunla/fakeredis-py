@@ -367,7 +367,7 @@ redis.
 The following are differences that are unlikely to ever be fixed; there are also differences that are fixable (such as
 commands that do not support all features) which should be filed as bugs in GitHub.
 
-- Hyperloglogs are implemented using sets underneath. This means that the `type` command will return the wrong answer,
+- Hyperloglogs keep every element added rather than Redis' encoded sketch. `type` reports `string`, as Redis does, but
   you can't use `get` to retrieve the encoded value, and counts will be slightly different (they will in fact be exact).
 
 - When a command has multiple error conditions, such as operating on a key of the wrong type and an integer argument is

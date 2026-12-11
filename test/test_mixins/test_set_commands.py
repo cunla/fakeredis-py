@@ -513,6 +513,18 @@ def test_pfadd(r: ClientType):
     assert r.pfcount(key) == 7
 
 
+# Dragonfly rejects PFADD without elements: "wrong number of arguments for 'pfadd' command"
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_pfadd_without_elements_creates_empty_hll(r: ClientType):
+    key = "hll-pfadd-empty"
+    assert r.pfadd(key) == 1
+    assert r.exists(key) == 1
+    assert r.pfcount(key) == 0
+    # The key exists now, so another PFADD without elements alters nothing
+    assert r.pfadd(key) == 0
+    assert r.exists(key) == 1
+
+
 def test_pfcount(r: ClientType):
     key1 = "hll-pfcount01"
     key2 = "hll-pfcount02"
@@ -538,6 +550,39 @@ def test_pfmerge(r: ClientType):
     assert r.pfadd(key2, "a", "b", "c", "foo") == 1
     assert r.pfmerge(key3, key1, key2)
     assert r.pfcount(key3) == 6
+
+
+def test_pfmerge_creates_empty_destination(r: ClientType):
+    assert r.pfmerge("hll-dest", "hll-missing") is True
+    assert r.exists("hll-dest") == 1
+    assert r.pfcount("hll-dest") == 0
+    assert r.pfmerge("hll-no-sources") is True
+    assert r.exists("hll-no-sources") == 1
+
+
+def test_pfmerge_includes_destination(r: ClientType):
+    r.pfadd("hll-dest", "a", "b")
+    r.expire("hll-dest", 100)
+    r.pfadd("hll-src", "b", "c")
+    assert r.pfmerge("hll-dest", "hll-src") is True
+    assert r.pfcount("hll-dest") == 3
+    assert 0 < r.ttl("hll-dest") <= 100
+
+
+def test_hyperloglog_is_not_a_set(r: ClientType):
+    r.pfadd("hll", "a")
+    r.sadd("set", "a")
+    assert r.type("hll") == b"string"
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="WRONGTYPE"):
+        r.sadd("hll", "b")
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="WRONGTYPE"):
+        r.smembers("hll")
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="WRONGTYPE"):
+        r.pfadd("set", "b")
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="WRONGTYPE"):
+        r.pfcount("set")
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="WRONGTYPE"):
+        r.pfmerge("hll", "set")
 
 
 @pytest.mark.slow
