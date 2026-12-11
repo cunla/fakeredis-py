@@ -7,7 +7,10 @@ tags:
 toc_depth: 2
 ---
 
+
 ## Next release
+
+## v2.42.0
 
 ### 🚀 Features
 
