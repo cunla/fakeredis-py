@@ -22,6 +22,8 @@ toc_depth: 2
 - fix: `COMMAND` no longer lists the subcommands of `COMMAND`, `FUNCTION`, `PUBSUB` and `SCRIPT` twice, nor those
   fakeredis does not implement (`COMMAND DOCS`, `SCRIPT KILL`, …)
 - fix: `JSON.GET key` without a path returns the whole document instead of `{}`, as Redis does (#667)
+- fix: on Redis 8.12+, a library that registers the same function name twice (in any case) loads, and the last
+  registration wins, instead of failing with `Function already exists in the library`
 
 ### 🧰 Maintenance
 

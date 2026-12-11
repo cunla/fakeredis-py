@@ -62,10 +62,11 @@ _VALID_NAME = re.compile(rb"[A-Za-z0-9_]+")
 _ERROR_POSITION = re.compile(r"^user_function:(\d+): ")
 
 # Runs once per interpreter. Its arguments are the name the API goes by (`redis`, or `server` on Valkey), the allowed
-# standard globals, the Python callbacks and values behind the API, and whether register_function validates function
-# names itself (Valkey checks them after the library has loaded instead).
+# standard globals, the Python callbacks and values behind the API, whether register_function validates function
+# names itself (Valkey checks them after the library has loaded instead), and whether registering a name again
+# replaces the earlier function rather than failing (Redis 8.12 on, which also matches the names without case).
 _ENGINE_SOURCE = r"""
-local api_name, allowed_globals, py, check_names = ...
+local api_name, allowed_globals, py, check_names, replace_duplicates = ...
 
 local error, ipairs, pairs, select, setmetatable, tostring, type = error, ipairs, pairs, select, setmetatable, tostring, type
 local find, lower = string.find, string.lower
@@ -197,17 +198,23 @@ local function register_function(...)
     end
     name, callback = tostring(first), second
   end
+  local entry = {name = name, callback = callback, description = description, flags = flags or {}}
   if check_names then
     if not find(name, "^[A-Za-z0-9_]+$") then
       fail("Library names can only contain letters, numbers, or underscores(_) and must be at least one character long")
     end
-    for _, other in ipairs(registered) do
-      if other.name == name then
+    for index, other in ipairs(registered) do
+      if replace_duplicates then
+        if lower(other.name) == lower(name) then
+          registered[index] = entry
+          return
+        end
+      elseif other.name == name then
         fail("Function already exists in the library")
       end
     end
   end
-  registered[#registered + 1] = {name = name, callback = callback, description = description, flags = flags or {}}
+  registered[#registered + 1] = entry
 end
 
 local load_api = {
@@ -432,7 +439,9 @@ class FunctionsEngine:
         )
         allowed = runtime.table_from([name.encode() for name in _ALLOWED_GLOBALS])
         api_name = b"server" if server_type == "valkey" else b"redis"
-        self._lua = runtime.execute(_ENGINE_SOURCE, api_name, allowed, api, server_type != "valkey")
+        check_names = server_type != "valkey"
+        replace_duplicates = check_names and version >= (8, 12)
+        self._lua = runtime.execute(_ENGINE_SOURCE, api_name, allowed, api, check_names, replace_duplicates)
         self.expected_globals.update(runtime.globals().keys())
 
     def _located(self, func: Callable[..., Any]) -> Callable[..., Any]:
