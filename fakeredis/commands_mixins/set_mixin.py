@@ -131,8 +131,6 @@ class SetCommandsMixin(CommandsMixinBase):
         elif numkeys < len(args):
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
         keys = [CommandItem(args[i], self._db, item=self._db.get(args[i])) for i in range(numkeys)]
-        # A key of another type is an error even if a key is missing, but a missing key
-        # (in any position) is an empty set, so the intersection is empty.
         for key in keys:
             if key.value is not None and not isinstance(key.value, ExpiringMembersSet):
                 raise SimpleError(msgs.WRONGTYPE_MSG)
