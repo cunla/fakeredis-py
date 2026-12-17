@@ -10,6 +10,10 @@ toc_depth: 2
 
 ## Next release
 
+### 🐛 Bug Fixes
+
+- fix: `SINTERCARD` returns 0 when any key is missing, instead of `WRONGTYPE` when the missing key is the first one
+
 ## v2.42.0
 
 ### 🚀 Features
