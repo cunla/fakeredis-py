@@ -449,6 +449,9 @@ def test_sintercard_key_doesnt_exist(r: ClientType):
     assert r.sintercard(1, ["foo"]) == 2
     assert r.sintercard(1, ["foo"], limit=1) == 1
     assert r.sintercard(3, ["foo", "bar", "ddd"]) == 0
+    assert r.sintercard(1, ["ddd"]) == 0
+    assert r.sintercard(2, ["ddd", "foo"]) == 0
+    assert r.sintercard(3, ["foo", "ddd", "bar"], limit=1) == 0
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
