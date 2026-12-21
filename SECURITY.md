@@ -7,7 +7,7 @@ currently being supported with security updates.
 
 | Version | Supported          |
 |---------|--------------------|
-| 2.33.x  | :white_check_mark: |
+| 2.42.x  | :white_check_mark: |
 | 1.10.x  | :white_check_mark: |
 
 ## Reporting a Vulnerability
