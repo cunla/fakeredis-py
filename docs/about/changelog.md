@@ -8,9 +8,7 @@ toc_depth: 2
 ---
 
 
-## Next release
-
-## v2.42.0
+## v2.42.0 - 2026-12-21
 
 ### 🚀 Features
 
@@ -36,6 +34,9 @@ toc_depth: 2
 
 - refactor: `commands.json` names the fields of each command (`arity`, `flags`, `first_key`, …) instead of listing them
   by position, and lists a command's subcommands by name
+- test: run CI against Redis 8.12 and redis-py 8.2.1
+- docs: benchmark performance per data type, and compare with Valkey
+- docs: add `AGENTS.md` for coding agents
 
 ## v2.41.0 - 2026-11-23
 
