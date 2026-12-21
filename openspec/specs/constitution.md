@@ -1,24 +1,18 @@
 <!--
 Sync Impact Report
 ==================
-Version change: (unversioned template) → 1.0.0
-Bump rationale: Initial ratification. The file was still the pristine placeholder
-template; every principle and section is newly defined, so this is the first
-released version rather than an amendment.
+Version change: 1.0.0 → 1.0.1
+Bump rationale: PATCH. The project left Tidelift, so the security-reporting rule in
+Development Workflow now names GitHub's private vulnerability reporting instead of
+the Tidelift security contact. What is required is unchanged: vulnerabilities are
+reported privately, never in a public issue.
 
-Modified principles:
-  - [PRINCIPLE_1_NAME] → I. Real-Server Parity (NON-NEGOTIABLE)
-  - [PRINCIPLE_2_NAME] → II. Drop-In Client Compatibility
-  - [PRINCIPLE_3_NAME] → III. Differential Testing Against a Real Server
-  - [PRINCIPLE_4_NAME] → IV. Optional Dependencies Stay Optional
-  - [PRINCIPLE_5_NAME] → V. Generated Metadata Is Never Hand-Edited
-
-Added sections:
-  - Code Quality Standards (was [SECTION_2_NAME])
-  - Development Workflow (was [SECTION_3_NAME])
-  - Governance (rules filled in)
-
+Modified principles: none
+Modified sections:
+  - Development Workflow (security-reporting channel)
+Added sections: none
 Removed sections: none
+Templates/docs updated: SECURITY.md (same channel)
 
 Deferred TODOs:
   - TODO(RATIFICATION_DATE): recorded as the date this constitution was first
@@ -138,8 +132,8 @@ than a parallel truth.
 - The full test suite requires a real server on `localhost:6390` (`docker compose up -d redis8`).
   Contributors MUST run the suite locally before opening a PR; CI MUST be green before merge.
 - User-visible changes MUST update `docs/about/changelog.md`.
-- Security vulnerabilities MUST be reported through the Tidelift security contact, never in a
-  public issue.
+- Security vulnerabilities MUST be reported through GitHub's private vulnerability reporting (the
+  repository's Security tab → "Report a vulnerability"), never in a public issue.
 
 ## Governance
 
@@ -158,4 +152,4 @@ and a code comment or older document disagree, this file wins.
 - **Runtime guidance**: `CLAUDE.md` holds the operational detail (commands, architecture, file
   layout) for day-to-day work. It elaborates this constitution and MUST NOT contradict it.
 
-**Version**: 1.0.0 | **Ratified**: 2026-08-04 | **Last Amended**: 2026-08-04
+**Version**: 1.0.1 | **Ratified**: 2026-08-04 | **Last Amended**: 2026-12-21
