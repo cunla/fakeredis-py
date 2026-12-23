@@ -775,24 +775,21 @@ class JSONCommandsMixin(CommandsMixinBase):
     # Read operations
     @command(name="JSON.ARRINDEX", fixed=(Key(), bytes, bytes), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
     def json_arrindex(self, key: CommandItem, path_str: bytes, encoded_value: bytes, *args: bytes) -> JsonType:
-        start = max(0, Int.decode(args[0]) if len(args) > 0 else 0)
-        end = Int.decode(args[1]) if len(args) > 1 else -1
-        end = end if end > 0 else -1
+        start_arg = Int.decode(args[0]) if len(args) > 0 else 0
+        stop_arg = Int.decode(args[1]) if len(args) > 1 else 0
         expected_value = JSONObject.decode(encoded_value)
 
         def check_index(value: JsonType) -> int | None:
             if type(value) is not list:
                 return None
-            try:
-                ind = next(
-                    filter(
-                        lambda x: x[1] == expected_value and type(x[1]) is type(expected_value),
-                        enumerate(value[start:end]),
-                    )
-                )
-                return ind[0] + start
-            except StopIteration:
-                return -1
+            # A start past the end is read as the last element, and a stop of 0 as the end of the array
+            length = len(value)
+            start = max(0, length + start_arg) if start_arg < 0 else min(start_arg, max(0, length - 1))
+            stop = max(0, length + stop_arg) if stop_arg < 0 else min(stop_arg or length, length)
+            for index in range(start, stop):
+                if value[index] == expected_value and type(value[index]) is type(expected_value):
+                    return index
+            return -1
 
         return self._read_iterate(check_index, key, path_str, error_on_zero_matches=True)
 
