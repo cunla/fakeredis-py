@@ -16,12 +16,12 @@ _INVALID_SIZE = "ERR invalid size"
 _UNKNOWN_OP = "ERR unknown operation"
 
 
-def _parse_range_end(val: bytes, array: Array, is_start: bool) -> int:
-    """Parse start/end arg: b'-' → 0, b'+' → max_index, otherwise int."""
+def _parse_range_bound(val: bytes, array: Array) -> int:
+    """Parse a range's start or end: b'-' → 0, b'+' → max index (0 if empty), otherwise int."""
     if val == b"-":
         return 0
     if val == b"+":
-        return max(array._data.keys(), default=0)
+        return max(array.length() - 1, 0)
     try:
         return int(val)
     except ValueError:
@@ -213,8 +213,8 @@ class ArrayCommandsMixin(CommandsMixinBase):
         if not key:
             return []
         arr: Array = key.value
-        start = _parse_range_end(start_b, arr, is_start=True)
-        end = _parse_range_end(end_b, arr, is_start=False)
+        start = _parse_range_bound(start_b, arr)
+        end = _parse_range_bound(end_b, arr)
 
         predicates: list[tuple[str, str]] = []
         use_and = False
