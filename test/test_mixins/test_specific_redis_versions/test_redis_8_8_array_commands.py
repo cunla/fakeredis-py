@@ -453,7 +453,23 @@ def test_arop_arithmetic(r: ClientType, values: tuple[str, ...], sum_: Any, min_
 
 
 def test_arop_missing_key(r: ClientType):
-    assert r.arop("nokey", 0, 5, ArrayAggregateOperations.SUM) is None
+    for operation in ("SUM", "MIN", "MAX", "AND", "OR", "XOR"):
+        assert raw_command(r, "AROP", "nokey", 0, 5, operation) is None
+    assert raw_command(r, "AROP", "nokey", 0, 5, "USED") == 0
+    assert raw_command(r, "AROP", "nokey", 0, 5, "MATCH", "x") == 0
+
+
+def test_arop_arguments_are_checked(r: ClientType):
+    r.arset("arr", 0, 1)
+    for key in ("arr", "nokey"):
+        for args, error in (
+            (("FOO",), "unknown operation"),
+            (("MATCH",), "MATCH requires a value argument"),
+            (("MATCH", "a", "b"), "MATCH requires a value argument"),
+            (("SUM", "a"), "wrong number of arguments for 'arop' command"),
+        ):
+            with pytest.raises(RESPONSE_ERRORS, match=error):
+                raw_command(r, "AROP", key, 0, 5, *args)
 
 
 # ── ARINFO ────────────────────────────────────────────────────────────────────

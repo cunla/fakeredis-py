@@ -19,6 +19,7 @@ _MAX_RANGE_ITEMS = 1_000_000
 _LIMIT_NOT_POSITIVE_MSG = "ERR LIMIT must be positive"
 _INVALID_SIZE = "ERR invalid size"
 _UNKNOWN_OP = "ERR unknown operation"
+_MATCH_NEEDS_VALUE_MSG = "ERR MATCH requires a value argument"
 
 
 class ArrayIndex(RedisType):
@@ -289,18 +290,19 @@ class ArrayCommandsMixin(CommandsMixinBase):
 
     @command((Key(Array), ArrayIndex, ArrayIndex, bytes), (bytes,))
     def arop(self, key: CommandItem, start: int, end: int, op_b: bytes, *args: bytes) -> Any:
-        if not key:
-            return None
-        arr: Array = key.value
-        op = op_b.lower().decode()
+        op = op_b.lower().decode(errors="replace")
         operand: bytes | None = None
         if op == "match":
-            if not args:
-                raise SimpleError(msgs.SYNTAX_ERROR_MSG)
+            if len(args) != 1:
+                raise SimpleError(_MATCH_NEEDS_VALUE_MSG)
             operand = args[0]
         elif op not in ("sum", "min", "max", "and", "or", "xor", "used"):
             raise SimpleError(_UNKNOWN_OP)
-
+        elif args:
+            raise SimpleError(msgs.WRONG_ARGS_MSG6.format("arop"))
+        if not key:
+            return 0 if op in ("match", "used") else None
+        arr: Array = key.value
         return arr.op_range(start, end, op, operand)
 
     @command((Key(Array),), (bytes,))
