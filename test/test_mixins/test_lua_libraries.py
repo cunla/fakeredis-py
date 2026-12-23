@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from fakeredis._typing import ClientType
+from test.conftest import ServerDetails
 from test.testtools import RESPONSE_ERRORS
 
 _ = pytest.importorskip("lupa")
@@ -147,8 +148,10 @@ def test_struct_unpack(r: ClientType, values: str, expected: list[Any]):
         ("struct.size('s')", r"bad argument #1 to 'size' \(option 's' has no fixed size\)"),
     ],
 )
-def test_library_errors(r: ClientType, call: str, error: str):
-    with pytest.raises(RESPONSE_ERRORS, match=f"user_script:2: {error}"):
+def test_library_errors(r: ClientType, real_server_details: ServerDetails, call: str, error: str):
+    # Dragonfly 1.40 counts one line too many, later versions do not
+    line = "[23]" if real_server_details.server_type == "dragonfly" else "2"
+    with pytest.raises(RESPONSE_ERRORS, match=f"user_script:{line}: {error}"):
         r.eval(f"local x = 1\nreturn {call}", 0)
     assert r.eval(f"local ok = pcall(function() return {call} end); return ok", 0) is None
 
