@@ -13,7 +13,7 @@ from redis.commands.json.path import Path
 from fakeredis._typing import ClientType
 from test import testtools
 from test.conftest import ServerDetails
-from test.testtools import raw_command
+from test.testtools import RESPONSE_ERRORS, raw_command
 
 json_tests = pytest.importorskip("jsonpath_ng")
 pytestmark = []
@@ -49,6 +49,34 @@ def test_json_arrindex_stop_is_exclusive(r: ClientType):
     assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "1", "-1") == [-1]
     assert raw_command(r, "JSON.ARRINDEX", "j", "$", "3", "0", "-1") == [2]
     assert raw_command(r, "JSON.ARRINDEX", "j", "$", "3", "0", "99") == [2]
+
+
+def test_json_set_new_key_must_be_at_root(r: ClientType, real_server_details: ServerDetails):
+    error = (
+        "no such key" if real_server_details.server_type == "dragonfly" else "new objects must be created at the root"
+    )
+    for path in ("$.a", ".a"):
+        with pytest.raises(RESPONSE_ERRORS, match=error):
+            raw_command(r, "JSON.SET", "new", path, "1")
+        with pytest.raises(RESPONSE_ERRORS, match=error):
+            raw_command(r, "JSON.SET", "new", path, "1", "NX")
+    assert r.exists("new") == 0
+
+
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_json_set_new_key_not_at_root_xx(r: ClientType):
+    assert raw_command(r, "JSON.SET", "new", "$.a", "1", "XX") is None
+    assert r.exists("new") == 0
+
+
+@pytest.mark.unsupported_server_types("dragonfly")
+@pytest.mark.supported_server_versions(min_redis_ver="7.1")
+def test_json_mset_new_key_must_be_at_root(r: ClientType):
+    r.json().set("old", "$", {"a": 1})
+    with pytest.raises(RESPONSE_ERRORS, match="new objects must be created at the root"):
+        raw_command(r, "JSON.MSET", "old", "$.a", "2", "new", "$.a", "1")
+    assert r.json().get("old") == {"a": 1}
+    assert r.exists("new") == 0
 
 
 def test_jsonget(r: ClientType):

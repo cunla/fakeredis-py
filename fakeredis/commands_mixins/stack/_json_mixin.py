@@ -25,6 +25,8 @@ from fakeredis._typing import JsonType, ServerType
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import ZSet
 
+JSON_NEW_OBJECT_NOT_AT_ROOT_MSG = "ERR new objects must be created at the root"
+
 
 def _key_not_found(server_type: ServerType) -> helpers.SimpleError:
     """The error a JSON command answers with when the key does not exist.
@@ -32,6 +34,13 @@ def _key_not_found(server_type: ServerType) -> helpers.SimpleError:
     Dragonfly reports the plain `no such key`, where RedisJSON spells the operation out.
     """
     return helpers.SimpleError(msgs.NO_KEY_MSG if server_type == "dragonfly" else msgs.JSON_KEY_NOT_FOUND)
+
+
+def _new_object_not_at_root(server_type: ServerType) -> helpers.SimpleError:
+    """The error for creating a key with a path other than the root."""
+    if server_type == "dragonfly":
+        return _key_not_found(server_type)
+    return helpers.SimpleError(JSON_NEW_OBJECT_NOT_AT_ROOT_MSG)
 
 
 # Marks a JSON.ARRPOP match that is not an array, which servers report differently from an empty array.
@@ -458,6 +467,10 @@ class JSONCommandsMixin(CommandsMixinBase):
         (nx, xx), _ = extract_args(args, ("nx", "xx"))
         if xx and nx:
             raise helpers.SimpleError(msgs.SYNTAX_ERROR_MSG)
+        if key.value is None and not _path_is_root(path):
+            if xx and self.server_type != "dragonfly":
+                return None
+            raise _new_object_not_at_root(self.server_type)
         old_value = old_value_list[0].value if len(old_value_list) > 0 else None
         if (nx and old_value is not None) or (xx and old_value is None):
             return None
@@ -846,6 +859,14 @@ class JSONCommandsMixin(CommandsMixinBase):
     def json_mset(self, *args: Any) -> SimpleString:
         if len(args) < 3 or len(args) % 3 != 0:
             raise helpers.SimpleError(msgs.WRONG_ARGS_MSG6.format("json.mset"))
+        new_keys: set[bytes] = set()
+        for i in range(0, len(args), 3):
+            key, path_str = args[i], args[i + 1]
+            if key.value is None and key.key not in new_keys:
+                if not _path_is_root(_parse_jsonpath(path_str, self.server_type)):
+                    # Refused before anything is written: JSON.MSET is atomic
+                    raise _new_object_not_at_root(self.server_type)
+                new_keys.add(key.key)
         for i in range(0, len(args), 3):
             key, path_str, value = args[i], args[i + 1], args[i + 2]
             self._json_set(key, path_str, value)
