@@ -500,7 +500,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         if func is None:
             raise SimpleError(wrong_args_msg)
         try:
-            sig.check_arity(call_args, self.version)
+            sig.check_arity(call_args)
         except SimpleError:
             raise SimpleError(wrong_args_msg) from None
         if read_only and is_write_command(sig.name.encode()):

@@ -252,7 +252,7 @@ class BaseFakeSocket(NotificationsMixin):
                 now = time.time()
                 for db in self._server.dbs.values():
                     db.time = now
-                sig.check_arity(cmd_arguments, self.version)
+                sig.check_arity(cmd_arguments)
                 if self._queueing and self._transaction is not None and msgs.FLAG_TRANSACTION not in sig.flags:
                     if self.server_type == "dragonfly" and cmd in DRAGONFLY_NO_TRANSACTION_COMMANDS:
                         raise SimpleError(msgs.DRAGONFLY_NOT_IN_TRANSACTION_MSG.format(cmd.upper()))
@@ -290,7 +290,7 @@ class BaseFakeSocket(NotificationsMixin):
         self._subkey_events = []
         is_dragonfly = self.server_type == "dragonfly"
         try:
-            ret = sig.apply(args, self._db, self.version)
+            ret = sig.apply(args, self._db)
             if from_script and (
                 msgs.FLAG_NO_SCRIPT in sig.flags or (is_dragonfly and sig.name in DRAGONFLY_NO_SCRIPT_COMMANDS)
             ):
