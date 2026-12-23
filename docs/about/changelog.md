@@ -13,6 +13,7 @@ toc_depth: 2
 ### 🚀 Features
 
 - feat: `EVAL_RO` command
+- feat: `EVALSHA_RO` command
 
 ### 🐛 Bug Fixes
 
