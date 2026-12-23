@@ -34,6 +34,7 @@ toc_depth: 2
 - fix: `ARGREP ... RE` matches a newline with `.`, and an invalid regular expression is a Redis error instead of a Python exception
 - fix: `ARINFO` refuses options other than `FULL`, and counts the slices of the array
 - perf: `ZPOPMIN` and `ZPOPMAX` take time in proportion to the count, instead of copying the whole sorted set
+- perf: `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` only visit the indexes they are asked for
 
 ## v2.42.0 - 2026-12-21
 

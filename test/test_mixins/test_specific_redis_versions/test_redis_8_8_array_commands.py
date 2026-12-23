@@ -441,6 +441,18 @@ def test_arinfo_arguments_are_checked(r: ClientType):
         raw_command(r, "ARINFO", "nokey")
 
 
+def test_ranges_after_deleting_and_inserting_out_of_order(r: ClientType):
+    r.armset("arr", {9: "i", 2: "b", 5: "e", 7: "g"})
+    r.ardel("arr", 9, 5)
+    r.arset("arr", 4, "d")
+    assert r.arlen("arr") == 8
+    assert r.arscan("arr", 0, 100) == [[2, b"b"], [4, b"d"], [7, b"g"]]
+    assert r.arscan("arr", 7, 3) == [[7, b"g"], [4, b"d"]]
+    assert raw_command(r, "ARGREP", "arr", "+", "-", "GLOB", "*") == [7, 4, 2]
+    assert raw_command(r, "ARDELRANGE", "arr", 5, 3) == 1
+    assert r.arscan("arr", 0, 100) == [[2, b"b"], [7, b"g"]]
+
+
 # ── ARGREP ────────────────────────────────────────────────────────────────────
 
 

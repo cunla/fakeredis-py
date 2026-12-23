@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import functools
+import itertools
 import operator
 import re
 from collections import Counter
 from decimal import Context, Decimal
-from typing import Callable
+from typing import Callable, Iterator
+
+from sortedcontainers import SortedDict
 
 from fakeredis._helpers import compile_pattern
 from fakeredis.model._base_type import BaseModel
@@ -78,7 +81,7 @@ class Array(BaseModel):
     _model_type = b"array"
 
     def __init__(self) -> None:
-        self._data: dict[int, bytes] = {}
+        self._data: SortedDict[int, bytes] = SortedDict()
         self._cursor: int = 0
 
     def __len__(self) -> int:
@@ -88,7 +91,8 @@ class Array(BaseModel):
         """ARLEN: max_index + 1, or 0 if empty."""
         if not self._data:
             return 0
-        return max(self._data) + 1
+        last_index: int = self._data.keys()[-1]
+        return last_index + 1
 
     def count(self) -> int:
         """ARCOUNT: number of non-empty (set) elements."""
@@ -99,7 +103,8 @@ class Array(BaseModel):
         return list(Counter(index // slice_size for index in self._data).values())
 
     def get(self, index: int) -> bytes | None:
-        return self._data.get(index)
+        value: bytes | None = self._data.get(index)
+        return value
 
     def set(self, index: int, value: bytes) -> bool:
         """Set value at index. Returns True if slot was previously empty."""
@@ -129,7 +134,7 @@ class Array(BaseModel):
         while len(kept) < min(size, span) and index in self._data:
             kept.append(self._data[index])
             index = (index - 1) % span
-        self._data = dict(enumerate(reversed(kept)))
+        self._data = SortedDict(enumerate(reversed(kept)))
         self._cursor = len(kept)
 
     def lastitems(self, count: int) -> list[bytes | None]:
@@ -145,18 +150,17 @@ class Array(BaseModel):
             index = (index or length) - 1
         return items
 
+    def indexes(self, start: int, end: int) -> Iterator[int]:
+        """The indexes in [start, end] that have an element, in descending order if start > end."""
+        indexes: Iterator[int] = self._data.irange(min(start, end), max(start, end), reverse=start > end)
+        return indexes
+
     def scan_range(self, start: int, end: int, limit: int | None = None) -> list[tuple[int, bytes]]:
         """Return existing index-value pairs in [start, end] (inclusive).
 
         If start > end the range is traversed in descending order. Stops after `limit` pairs if given.
         """
-        if start <= end:
-            indices = sorted(k for k in self._data if start <= k <= end)
-        else:
-            indices = sorted((k for k in self._data if end <= k <= start), reverse=True)
-        if limit is not None:
-            indices = indices[:limit]
-        return [(i, self._data[i]) for i in indices]
+        return [(i, self._data[i]) for i in itertools.islice(self.indexes(start, end), limit)]
 
     def grep_range(
         self,
@@ -168,14 +172,9 @@ class Array(BaseModel):
         nocase: bool,
     ) -> list[tuple[int, bytes]]:
         """Return (index, value) pairs in range matching the textual predicates."""
-        if start <= end:
-            indices = sorted(k for k in self._data if start <= k <= end)
-        else:
-            indices = sorted((k for k in self._data if end <= k <= start), reverse=True)
-
         tests = [_compile_predicate(kind, pattern, nocase) for kind, pattern in predicates]
         results: list[tuple[int, bytes]] = []
-        for idx in indices:
+        for idx in self.indexes(start, end):
             val = self._data[idx]
             matches = [test(val) for test in tests]
             if not matches:
@@ -189,9 +188,7 @@ class Array(BaseModel):
 
     def op_range(self, start: int, end: int, operation: str, operand: bytes | None = None) -> int | bytes | None:
         """Perform an aggregate operation on elements in [start, end]."""
-        if start > end:
-            start, end = end, start
-        values = [self._data[k] for k in self._data if start <= k <= end]
+        values = [self._data[k] for k in self.indexes(start, end)]
 
         if operation == "used":
             return len(values)

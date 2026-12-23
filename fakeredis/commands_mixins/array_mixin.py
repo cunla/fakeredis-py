@@ -170,7 +170,7 @@ class ArrayCommandsMixin(CommandsMixinBase):
         for i in range(0, len(args), 2):
             start, end = args[i], args[i + 1]
             lo, hi = (start, end) if start <= end else (end, start)
-            to_delete.update(k for k in arr._data if lo <= k <= hi)
+            to_delete.update(arr.indexes(lo, hi))
         for idx in to_delete:
             arr.delete(idx)
         if to_delete:
