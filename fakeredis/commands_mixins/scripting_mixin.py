@@ -27,7 +27,8 @@ from fakeredis.model import is_write_command
 from .. import _msgs as msgs
 from .._core import FakeServer
 from .._typing import ServerType, VersionType
-from ._lua_functions import FunctionsEngine, _lua_error_text
+from ._lua_functions import FunctionsEngine, _lua_error_text, _sha1hex
+from ._lua_libraries import LuaLibraryError, lua_libraries
 from ._mixin_base import CommandsMixinBase
 
 __LUA_RUNTIMES_MAP = {
@@ -65,6 +66,23 @@ setmetatable(_G, {__index = function(_, name)
   local line = caller and caller.currentline or 0
   error("user_script:" .. line .. ": Script attempted to access nonexistent global variable '" .. tostring(name) .. "'", 0)
 end})
+"""
+# The line of the script that is running, seen from a Python function it called.
+_LUA_CURRENT_LINE = """
+local getinfo = debug.getinfo
+return function()
+  local level = 2
+  while true do
+    local caller = getinfo(level, "l")
+    if not caller then
+      return 0
+    end
+    if caller.currentline > 0 then
+      return caller.currentline
+    end
+    level = level + 1
+  end
+end
 """
 _MISSING_GLOBAL_ERROR = re.compile(
     r"^user_script:(-?\d+): (Script attempted to access nonexistent global variable .*)", re.DOTALL
@@ -261,11 +279,15 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             # Create initialization function that sets up callbacks once
             set_globals_init = lua_runtime.eval(
                 f"""
-                function(redis_call, redis_pcall, redis_log, redis_setresp, cjson_encode, cjson_decode, cjson_null)
+                function(
+                    redis_call, redis_pcall, redis_log, redis_setresp, redis_sha1hex,
+                    cjson_encode, cjson_decode, cjson_null, libraries
+                )
                     redis = {{}}
                     redis.call = redis_call
                     redis.pcall = redis_pcall
                     redis.log = redis_log
+                    redis.sha1hex = redis_sha1hex
                     {setresp_str}
                     {log_levels_str}
                     redis.error_reply = function(msg) return {{err=msg}} end
@@ -276,6 +298,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
                     cjson.encode = cjson_encode
                     cjson.decode = cjson_decode
                     cjson.null = cjson_null
+                    bit = libraries.bit
 
                     KEYS = {{}}
                     ARGV = {{}}
@@ -302,7 +325,9 @@ class ScriptingCommandsMixin(CommandsMixinBase):
                 lambda *args: None,
                 lambda *args: None,
                 lambda *args: None,
+                lambda *args: None,
                 _lua_cjson_null,
+                lua_runtime.table_from({b"bit": {}}),
             )
             s._lua_expected_globals = set(lua_runtime.globals().keys())
             expected_globals = s._lua_expected_globals
@@ -340,15 +365,30 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             s._lua_cjson_encode_partial = functools.partial(_lua_cjson_encode, lua_runtime, expected_globals)
             s._lua_cjson_decode_partial = functools.partial(_lua_cjson_decode, lua_runtime, expected_globals)
 
+            current_line = lua_runtime.execute(_LUA_CURRENT_LINE)
+
+            def located(func: Callable[..., Any]) -> Callable[..., Any]:
+                """Add the line of the script that called `func` to the errors it raises."""
+
+                def wrapper(*args: Any) -> Any:
+                    try:
+                        return func(*args)
+                    except LuaLibraryError as error:
+                        raise LuaLibraryError(error.message, current_line()) from None
+
+                return wrapper
+
             # Set up all callbacks once
             set_globals_init(
                 s._lua_redis_call_wrapper,
                 s._lua_redis_pcall_wrapper,
                 s._lua_log_partial,
                 s._lua_setresp_wrapper,
+                _sha1hex,
                 s._lua_cjson_encode_partial,
                 s._lua_cjson_decode_partial,
                 _lua_cjson_null,
+                lua_runtime.table_from(lua_libraries(LUA_MODULE, lua_runtime, located)),
             )
             lua_runtime.execute(_LUA_REFUSE_MISSING_GLOBALS)
 
@@ -384,7 +424,13 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             result = lua_runtime.execute(script)
         except SimpleError as ex:
             error_msg = ex.value
-            if error_msg == msgs.LUA_COMMAND_ARG_MSG:
+            if isinstance(ex, LuaLibraryError):
+                error_msg = error_msg[len("ERR ") :]
+                if self.server_type != "dragonfly" and self.version >= (7,):
+                    error_msg = self._script_error_with_location(error_msg, sha1, ex.line)
+                elif self.server_type != "dragonfly":
+                    error_msg = msgs.SCRIPT_ERROR_MSG.format(sha1.decode(), error_msg)
+            elif error_msg == msgs.LUA_COMMAND_ARG_MSG:
                 error_msg = _get_lua_bad_command_arg_msg(self._server.server_type, self.version)
             elif self.version < (7,):
                 error_msg = msgs.SCRIPT_ERROR_MSG.format(sha1.decode(), error_msg)

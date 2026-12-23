@@ -10,6 +10,10 @@ toc_depth: 2
 
 ## v2.42.1
 
+### 🚀 Features
+
+- feat: Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
+
 ### 🐛 Bug Fixes
 
 - fix: `SINTERCARD` returns 0 when any key is missing, instead of `WRONGTYPE` when the missing key is the first one
