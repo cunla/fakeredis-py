@@ -91,7 +91,7 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         if reverse:
             members.reverse()
         members = members[:count]
-        res = [[bytes(member), zset.get(member)] for member in members]
+        res: list[Any] = [[bytes(member), zset.get(member)] for member in members]
         if flatten_list:
             res = list(itertools.chain.from_iterable(res))
         for item in members:
@@ -386,10 +386,9 @@ class SortedSetCommandsMixin(CommandsMixinBase):
     @command(name="ZRANK", fixed=(Key(ZSet), bytes), repeat=(bytes,))
     def zrank(self, key: CommandItem, member: bytes, *args: bytes) -> None | int | list[int | float]:
         (withscore,), _ = extract_args(args, ("withscore",))
+        zset: ZSet = key.value
         try:
-            rank: int
-            score: float
-            rank, score = key.value.rank(member)
+            rank, score = zset.rank(member)
             if withscore:
                 return [rank, score]
             return rank
@@ -399,11 +398,10 @@ class SortedSetCommandsMixin(CommandsMixinBase):
     @command(name="ZREVRANK", fixed=(Key(ZSet), bytes), repeat=(bytes,))
     def zrevrank(self, key: CommandItem, member: bytes, *args: bytes) -> None | int | list[int | float]:
         (withscore,), _ = extract_args(args, ("withscore",))
+        zset: ZSet = key.value
         try:
-            rank: int
-            score: float
-            rank, score = key.value.rank(member)
-            rev_rank = len(key.value) - 1 - rank
+            rank, score = zset.rank(member)
+            rev_rank = len(zset) - 1 - rank
             if withscore:
                 return [rev_rank, score]
             return rev_rank

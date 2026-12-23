@@ -182,7 +182,7 @@ def _accepts_driver_info(connection_class: Type[Any]) -> bool:
 def _client_lib_version() -> Any:
     from redis.utils import get_lib_version
 
-    return get_lib_version()  # type: ignore[no-untyped-call]
+    return get_lib_version()
 
 
 def default_driver_info(connection_class: Type[Any], kwargs: Dict[str, Any]) -> Any:

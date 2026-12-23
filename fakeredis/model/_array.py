@@ -117,7 +117,7 @@ class Array(BaseModel):
                     break
         return results
 
-    def op_range(self, start: int, end: int, operation: str, operand: bytes | None = None):
+    def op_range(self, start: int, end: int, operation: str, operand: bytes | None = None) -> int | bytes | None:
         """Perform an aggregate operation on elements in [start, end]."""
         if start > end:
             start, end = end, start

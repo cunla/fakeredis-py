@@ -13,7 +13,7 @@ from typing import Any, Callable, ClassVar
 
 from jsonpath_ng import DatumInContext, Fields, Index, JSONPath, Root
 from jsonpath_ng.exceptions import JsonPathParserError
-from jsonpath_ng.ext import parse
+from jsonpath_ng.ext.parser import parse
 
 from fakeredis import _helpers as helpers
 from fakeredis import _msgs as msgs
@@ -76,7 +76,7 @@ def _parse_jsonpath(path: str | bytes, server_type: ServerType = "redis") -> JSO
 
 
 def _path_is_root(path: JSONPath) -> bool:
-    return path == Root()  # type: ignore
+    return path == Root()
 
 
 def _dict_deep_merge(source: JsonType, destination: dict[str, Any]) -> dict[str, Any]:

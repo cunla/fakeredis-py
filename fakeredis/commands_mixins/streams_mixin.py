@@ -603,7 +603,7 @@ class StreamsCommandsMixin(CommandsMixinBase):
         mode, ids = self._parse_xdelex_args(args, "XDELEX")
         if key.value is None:
             return [-1] * len(ids)
-        res = key.value.delete_ex(ids, mode)
+        res: list[int] = key.value.delete_ex(ids, mode)
         key.updated()
         return res
 
@@ -620,12 +620,12 @@ class StreamsCommandsMixin(CommandsMixinBase):
         group: StreamGroup = key.value.group_get(group_name)
         if not group:
             return [-1] * len(ids)
-        res = key.value.ackdel(group, ids, mode)
+        res: list[int] = key.value.ackdel(group, ids, mode)
         key.updated()
         return res
 
     @staticmethod
-    def _parse_xdelex_args(args: tuple, cmd_name: str):
+    def _parse_xdelex_args(args: tuple[bytes, ...], cmd_name: str) -> tuple[bytes, list[bytes]]:
         """Parse [KEEPREF|DELREF|ACKED] IDS numids id [id ...] for XDELEX/XACKDEL."""
         i = 0
         mode = b"KEEPREF"

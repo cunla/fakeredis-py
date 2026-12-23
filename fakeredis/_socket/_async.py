@@ -83,7 +83,7 @@ class AsyncFakeSocket(FakeSocket):
     def _blocking(
         self,
         timeout: float | None,
-        func: Callable[[bool], None],
+        func: Callable[[bool], Any],
         shape: Callable[[Any], Any] | None = None,
     ) -> Any:
         # A command only ever blocks from inside the client's running event loop.
