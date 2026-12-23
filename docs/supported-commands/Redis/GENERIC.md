@@ -1,4 +1,4 @@
-# Redis `generic` commands (24/31 implemented)
+# Redis `generic` commands (25/32 implemented)
 
 ## [COPY](https://redis.io/commands/copy/)
 
@@ -35,6 +35,10 @@ Returns all key names that match a pattern.
 ## [MOVE](https://redis.io/commands/move/)
 
 Moves a key to another database.
+
+## [OBJECT ENCODING](https://redis.io/commands/object-encoding/)
+
+Returns the internal encoding of a Redis object.
 
 ## [PERSIST](https://redis.io/commands/persist/)
 

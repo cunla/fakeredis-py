@@ -13,6 +13,7 @@ toc_depth: 2
 ### 🚀 Features
 
 - feat: `CONFIG GET` command, which reports the defaults of the server type and version, and what `CONFIG SET` changed
+- feat: `OBJECT ENCODING` command. The encoding is worked out from the value as it is now
 
 ### 🐛 Bug Fixes
 
