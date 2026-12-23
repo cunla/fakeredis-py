@@ -9,13 +9,29 @@ from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
 from fakeredis._helpers import SimpleError, casematch
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
-from fakeredis.model._array import MAX_ARRAY_INDEX, Array
+from fakeredis.model._array import MAX_ARRAY_INDEX, Array, compile_regex
 
 _INVALID_INDEX_MSG = "ERR invalid array index"
 _INDEX_OVERFLOW_MSG = "ERR array index overflow"
 _INSERT_INDEX_OVERFLOW_MSG = "ERR insert index overflow"
 _RANGE_TOO_LONG_MSG = "ERR range exceeds maximum of {} items"
 _MAX_RANGE_ITEMS = 1_000_000
+_MAX_PREDICATES = 250
+_TOO_MANY_PREDICATES_MSG = "ERR too many predicates, maximum is {}"
+_MAX_REGEX_LENGTH = 2048
+_REGEX_TOO_LONG_MSG = "ERR regular expression is too long, maximum is {} bytes"
+_EMPTY_REGEX_MSG = "ERR regular expression is empty"
+_INVALID_REGEX_MSG = "ERR invalid regular expression: {}"
+# How an error of Python's `re` starts, and what the regular expression library of Redis calls it
+_REGEX_ERRORS = {
+    "missing )": "Missing ')'",
+    "unterminated character set": "Missing ']'",
+    "bad character range": "Invalid character range",
+    "bad escape (end of pattern)": "Trailing backslash",
+    "invalid group reference": "Invalid back reference",
+    "min repeat greater": "Invalid contents of {}",
+    "multiple repeat": "Invalid use of repetition operators",
+}
 _LIMIT_NOT_POSITIVE_MSG = "ERR LIMIT must be positive"
 _INVALID_COUNT_MSG = "ERR invalid COUNT"
 _INVALID_SIZE_MSG = "ERR invalid size"
@@ -50,6 +66,18 @@ def _parse_range_bound(val: bytes, array: Array) -> int:
     if val == b"+":
         return max(array.length() - 1, 0)
     return ArrayIndex.decode(val)
+
+
+def _check_regex(pattern: bytes) -> None:
+    if not pattern:
+        raise SimpleError(_EMPTY_REGEX_MSG)
+    if len(pattern) > _MAX_REGEX_LENGTH:
+        raise SimpleError(_REGEX_TOO_LONG_MSG.format(_MAX_REGEX_LENGTH))
+    try:
+        compile_regex(pattern, nocase=False)
+    except re.error as ex:
+        reason = next((text for python_text, text in _REGEX_ERRORS.items() if ex.msg.startswith(python_text)), None)
+        raise SimpleError(_INVALID_REGEX_MSG.format(reason or "Invalid regexp"))
 
 
 def _parse_limit(val: bytes) -> int:
@@ -257,6 +285,10 @@ class ArrayCommandsMixin(CommandsMixinBase):
                 if i + 1 >= len(args):
                     raise SimpleError(msgs.SYNTAX_ERROR_MSG)
                 kind = a.lower().decode()
+                if len(predicates) == _MAX_PREDICATES:
+                    raise SimpleError(_TOO_MANY_PREDICATES_MSG.format(_MAX_PREDICATES))
+                if kind == "re":
+                    _check_regex(args[i + 1])
                 predicates.append((kind, args[i + 1]))
                 i += 2
             elif casematch(a, b"and"):

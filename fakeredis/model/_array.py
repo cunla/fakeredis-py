@@ -52,10 +52,15 @@ def _format_number(number: Decimal) -> bytes:
     return f"{mantissa.rstrip('0').rstrip('.') if '.' in mantissa else mantissa}e{exponent:+03d}".encode()
 
 
+def compile_regex(pattern: bytes, nocase: bool) -> re.Pattern[bytes]:
+    """Compile an ARGREP regular expression, where a dot matches a newline too."""
+    return re.compile(pattern, re.DOTALL | (re.IGNORECASE if nocase else 0))
+
+
 def _compile_predicate(kind: str, pattern: bytes, nocase: bool) -> Callable[[bytes], bool]:
     """The test an ARGREP predicate stands for. Ignoring case is about ASCII letters only, as `bytes` methods do it."""
     if kind == "re":
-        regex = re.compile(pattern, re.IGNORECASE if nocase else 0)
+        regex = compile_regex(pattern, nocase)
         return lambda value: regex.search(value) is not None
     if nocase:
         case_sensitive = _compile_predicate(kind, pattern.lower(), False)

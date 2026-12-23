@@ -508,6 +508,39 @@ def test_argrep_nocase_is_for_ascii(r: ClientType):
         assert raw_command(r, "ARGREP", "arr", "-", "+", kind, "aB", "NOCASE") == [2, 3]
 
 
+def test_argrep_regex_dot_matches_a_newline(r: ClientType):
+    r.arset("arr", 0, "a\nb", "a-b", "ab")
+    assert raw_command(r, "ARGREP", "arr", "-", "+", "RE", "a.b") == [0, 1]
+
+
+@pytest.mark.parametrize(
+    "pattern,error",
+    [
+        ("", "regular expression is empty"),
+        ("x" * 2049, "regular expression is too long, maximum is 2048 bytes"),
+        ("(", "invalid regular expression: Missing '\\)'"),
+        ("[a", "invalid regular expression: Missing ']'"),
+        ("[b-a]", "invalid regular expression: Invalid character range"),
+        ("a\\", "invalid regular expression: Trailing backslash"),
+        ("\\1", "invalid regular expression: Invalid back reference"),
+        ("a**", "invalid regular expression: Invalid use of repetition operators"),
+        ("a{3,1}", "invalid regular expression: Invalid contents of {}"),
+    ],
+)
+def test_argrep_invalid_regex(r: ClientType, pattern: str, error: str):
+    r.arset("arr", 0, "a")
+    for key in ("arr", "nokey"):
+        with pytest.raises(RESPONSE_ERRORS, match=error):
+            raw_command(r, "ARGREP", key, "-", "+", "RE", pattern)
+
+
+def test_argrep_too_many_predicates(r: ClientType):
+    r.arset("arr", 0, "a")
+    assert raw_command(r, "ARGREP", "arr", "-", "+", *["MATCH", "a"] * 250) == [0]
+    with pytest.raises(RESPONSE_ERRORS, match="too many predicates, maximum is 250"):
+        raw_command(r, "ARGREP", "arr", "-", "+", *["MATCH", "a"] * 251)
+
+
 # ── AROP ──────────────────────────────────────────────────────────────────────
 
 
