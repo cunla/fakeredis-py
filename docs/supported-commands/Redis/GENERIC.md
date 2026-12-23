@@ -1,4 +1,4 @@
-# Redis `generic` commands (24/31 implemented)
+# Redis `generic` commands (25/31 implemented)
 
 ## [COPY](https://redis.io/commands/copy/)
 
@@ -96,6 +96,10 @@ Determines the type of value stored at a key.
 
 Asynchronously deletes one or more keys.
 
+## [WAIT](https://redis.io/commands/wait/)
+
+Blocks until the asynchronous replication of all preceding write commands sent by the connection is completed.
+
 
 ## Unsupported generic commands 
 > To implement support for a command, see [here](../../../guides/implement-command/) 
@@ -119,10 +123,6 @@ Incrementally iterates the blessed keys of the current database that carry the g
 #### [BLESS SET](https://redis.io/commands/bless-set/) <small>(not implemented)</small>
 
 Adds protection flags to a key against memory pressure.
-
-#### [WAIT](https://redis.io/commands/wait/) <small>(not implemented)</small>
-
-Blocks until the asynchronous replication of all preceding write commands sent by the connection is completed.
 
 #### [WAITAOF](https://redis.io/commands/waitaof/) <small>(not implemented)</small>
 

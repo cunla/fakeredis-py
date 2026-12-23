@@ -10,6 +10,10 @@ toc_depth: 2
 
 ## v2.42.1
 
+### 🚀 Features
+
+- feat: `WAIT` command. It answers 0 at once, since there are never any replicas
+
 ### 🐛 Bug Fixes
 
 - fix: `SINTERCARD` returns 0 when any key is missing, instead of `WRONGTYPE` when the missing key is the first one
