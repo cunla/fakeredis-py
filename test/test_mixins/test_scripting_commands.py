@@ -1,4 +1,5 @@
 import gc
+import hashlib
 import logging
 import weakref
 from collections.abc import Callable
@@ -11,7 +12,7 @@ import valkey
 import fakeredis
 from fakeredis._typing import ClientType
 from test.conftest import ServerDetails
-from test.testtools import raw_command
+from test.testtools import RESPONSE_ERRORS, raw_command
 
 _ = pytest.importorskip("lupa")
 
@@ -156,6 +157,31 @@ def test_eval_table(r: ClientType):
     """
     val = r.eval(lua, 0)
     assert val == [b"foo", b"bar"]
+
+
+@pytest.mark.parametrize("script", ["return foo", "local x = foo; return 1", "return foo.bar", "return _G['foo']"])
+def test_eval_missing_global(r: ClientType, script: str):
+    with pytest.raises(RESPONSE_ERRORS, match="Script attempted to access nonexistent global variable 'foo'"):
+        r.eval(script, 0)
+    assert r.eval("return 1", 0) == 1  # the runtime is still usable
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+def test_eval_missing_global_error_location(r: ClientType):
+    script = "local x = 1\nreturn foo"
+    with pytest.raises(RESPONSE_ERRORS) as ctx:
+        r.eval(script, 0)
+    sha = hashlib.sha1(script.encode()).hexdigest()
+    assert str(ctx.value) == (
+        f"user_script:2: Script attempted to access nonexistent global variable 'foo' script: {sha}, on @user_script:2."
+    )
+
+
+def test_eval_missing_global_can_be_caught(r: ClientType):
+    assert r.eval("local ok = pcall(function() return foo end); return ok", 0) is None
+    assert r.eval("return rawget(_G, 'foo')", 0) is None
+    assert r.eval("return redis.nosuch", 0) is None  # only globals are checked
 
 
 def test_eval_table_with_nil(r: ClientType):

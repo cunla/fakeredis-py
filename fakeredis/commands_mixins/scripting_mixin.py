@@ -7,6 +7,7 @@ import itertools
 import json
 import logging
 import os
+import re
 from typing import Any, AnyStr, Callable
 
 import lupa
@@ -26,7 +27,7 @@ from fakeredis.model import is_write_command
 from .. import _msgs as msgs
 from .._core import FakeServer
 from .._typing import ServerType, VersionType
-from ._lua_functions import FunctionsEngine
+from ._lua_functions import FunctionsEngine, _lua_error_text
 from ._mixin_base import CommandsMixinBase
 
 __LUA_RUNTIMES_MAP = {
@@ -55,6 +56,19 @@ REDIS_LOG_LEVELS_TO_LOGGING = {
 }
 
 _lua_cjson_null = object()  # sentinel value
+
+# Reading a global that does not exist is an error rather than nil, so that a typo in a script does not go unnoticed.
+_LUA_REFUSE_MISSING_GLOBALS = """
+local error, getinfo, tostring = error, debug.getinfo, tostring
+setmetatable(_G, {__index = function(_, name)
+  local caller = getinfo(2, "l")
+  local line = caller and caller.currentline or 0
+  error("user_script:" .. line .. ": Script attempted to access nonexistent global variable '" .. tostring(name) .. "'", 0)
+end})
+"""
+_MISSING_GLOBAL_ERROR = re.compile(
+    r"^user_script:(-?\d+): (Script attempted to access nonexistent global variable .*)", re.DOTALL
+)
 
 # Dragonfly's SCRIPT HELP text, verbatim: the trailing space on the "following flags" line and the "sript" typo.
 DRAGONFLY_SCRIPT_HELP = [
@@ -336,6 +350,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
                 s._lua_cjson_decode_partial,
                 _lua_cjson_null,
             )
+            lua_runtime.execute(_LUA_REFUSE_MISSING_GLOBALS)
 
         return s._lua_runtime
 
@@ -376,10 +391,18 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             if self.server_type == "dragonfly":
                 error_msg = msgs.DRAGONFLY_SCRIPT_ERROR_MSG.format(sha1.decode(), error_msg)
             raise SimpleError(error_msg)
-        except LUA_MODULE.LuaError as ex:
+        except LUA_MODULE.LuaError as lua_error:
+            message = str(lua_error)
+            missing_global = _MISSING_GLOBAL_ERROR.match(_lua_error_text(lua_error))
+            if missing_global is not None:
+                message, line, reason = missing_global.group(0, 1, 2)
+                if self.server_type == "kividb":
+                    raise SimpleError(f"ERR {reason}")
+                if self.server_type != "dragonfly" and self.version >= (7,):
+                    raise SimpleError(f"ERR {message} script: {sha1.decode()}, on @user_script:{line}.")
             if self.server_type == "dragonfly":
-                raise SimpleError(msgs.DRAGONFLY_SCRIPT_ERROR_MSG.format(sha1.decode(), ex))
-            raise SimpleError(msgs.SCRIPT_ERROR_MSG.format(sha1.decode(), ex))
+                raise SimpleError(msgs.DRAGONFLY_SCRIPT_ERROR_MSG.format(sha1.decode(), message))
+            raise SimpleError(msgs.SCRIPT_ERROR_MSG.format(sha1.decode(), message))
         finally:
             # Back to the client's own protocol, so the EVAL reply itself is shaped for it.
             self._script_resp = None

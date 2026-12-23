@@ -19,6 +19,7 @@ toc_depth: 2
 - fix: `HSET`, `MSET` and other commands with an incomplete field-value pair fail with `wrong number of arguments for 'hset' command`, instead of `Wrong number of args calling Redis command from script`
 - fix: `GEORADIUS` and `GEORADIUSBYMEMBER` refuse `STORE`/`STOREDIST` along with `WITHDIST`, `WITHHASH` or `WITHCOORD`
 - fix: in Lua scripts, `cjson.encode({})` is `{}` instead of `[]`
+- fix: a Lua script reading a global that does not exist fails with `Script attempted to access nonexistent global variable`, instead of getting `nil`
 
 ## v2.42.0 - 2026-12-21
 
