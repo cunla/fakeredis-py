@@ -17,7 +17,8 @@ _INSERT_INDEX_OVERFLOW_MSG = "ERR insert index overflow"
 _RANGE_TOO_LONG_MSG = "ERR range exceeds maximum of {} items"
 _MAX_RANGE_ITEMS = 1_000_000
 _LIMIT_NOT_POSITIVE_MSG = "ERR LIMIT must be positive"
-_INVALID_SIZE = "ERR invalid size"
+_INVALID_SIZE_MSG = "ERR invalid size"
+_SIZE_NOT_POSITIVE_MSG = "ERR size must be positive"
 _UNKNOWN_OP = "ERR unknown operation"
 _MATCH_NEEDS_VALUE_MSG = "ERR MATCH requires a value argument"
 
@@ -100,20 +101,21 @@ class ArrayCommandsMixin(CommandsMixinBase):
         key.updated()
         return self._index_reply(last_idx)
 
-    @command((Key(Array), Int, bytes), (bytes,))
-    def arring(self, key: CommandItem, size: int, first_val: bytes, *more_vals: bytes) -> int:
+    @command((Key(Array), bytes, bytes), (bytes,))
+    def arring(self, key: CommandItem, size_b: bytes, first_val: bytes, *more_vals: bytes) -> int:
+        size = Int.decode(size_b, _INVALID_SIZE_MSG)
         if size <= 0:
-            raise SimpleError(_INVALID_SIZE)
+            raise SimpleError(_SIZE_NOT_POSITIVE_MSG)
         arr: Array = key.value
         if arr.length() > size:
             arr.truncate_at(size)
-        last_idx = arr._cursor % size
+        last_idx = 0
         for val in [first_val] + list(more_vals):
-            idx = arr._cursor % size
-            arr.set(idx, val)
-            arr.record_insert(idx)
-            last_idx = idx
-            arr._cursor += 1
+            last_idx = arr._cursor % size
+            arr.set(last_idx, val)
+            arr.record_insert(last_idx)
+            # The cursor stays within the ring, up to one past its end
+            arr._cursor = last_idx + 1
         key.updated()
         return last_idx
 

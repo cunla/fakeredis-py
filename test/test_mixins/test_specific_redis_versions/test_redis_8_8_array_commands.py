@@ -258,6 +258,22 @@ def test_arring_basic(r: ClientType):
     assert r.arcount("ring") == 3
 
 
+def test_arring_cursor_wraps(r: ClientType):
+    assert r.arring("ring", 3, "a", "b", "c") == 2
+    assert r.arnext("ring") == 3
+    assert r.arring("ring", 3, "d") == 0
+    assert r.arnext("ring") == 1
+    assert r.arinsert("ring", "e") == 1
+    assert r.argetrange("ring", 0, 2) == [b"d", b"e", b"c"]
+
+
+def test_arring_size_is_checked(r: ClientType):
+    for size, error in ((0, "size must be positive"), (-1, "size must be positive"), ("x", "invalid size")):
+        with pytest.raises(RESPONSE_ERRORS, match=error):
+            raw_command(r, "ARRING", "ring", size, "v")
+    assert r.exists("ring") == 0
+
+
 def test_arring_truncates(r: ClientType):
     r.armset("arr", {0: "a", 5: "b", 9: "c"})
     assert r.arlen("arr") == 10

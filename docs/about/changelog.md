@@ -27,6 +27,7 @@ toc_depth: 2
 - fix: `AROP ... AND` of three or more values no longer restarts from a later one, and `AND`/`OR`/`XOR` ignore values that are not numbers and keep large integers exact
 - fix: `AROP ... SUM`/`MIN`/`MAX` no longer raise a Python exception on `inf` and `nan`, and compute with the precision of Redis
 - fix: `AROP` checks its operation and arguments on a missing key too, where `USED` and `MATCH` return 0
+- fix: the insert cursor wraps around with the ring in `ARRING`, so `ARNEXT` and `ARINSERT` go on from the right index
 
 ## v2.42.0 - 2026-12-21
 
