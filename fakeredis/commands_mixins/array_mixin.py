@@ -244,7 +244,7 @@ class ArrayCommandsMixin(CommandsMixinBase):
         if len(args) < 2:
             raise SimpleError(msgs.WRONG_ARGS_MSG6.format("argrep"))
 
-        predicates: list[tuple[str, str]] = []
+        predicates: list[tuple[str, bytes]] = []
         use_and = False
         limit: int | None = None
         withvalues = False
@@ -257,7 +257,7 @@ class ArrayCommandsMixin(CommandsMixinBase):
                 if i + 1 >= len(args):
                     raise SimpleError(msgs.SYNTAX_ERROR_MSG)
                 kind = a.lower().decode()
-                predicates.append((kind, args[i + 1].decode(errors="replace")))
+                predicates.append((kind, args[i + 1]))
                 i += 2
             elif casematch(a, b"and"):
                 use_and = True

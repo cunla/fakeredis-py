@@ -30,6 +30,7 @@ toc_depth: 2
 - fix: the insert cursor wraps around with the ring in `ARRING`, so `ARNEXT` and `ARINSERT` go on from the right index
 - fix: `ARRING` with another ring size keeps the latest items, in order, instead of the ones at the lowest indexes
 - fix: `ARLASTITEMS` walks back over the indexes from the last insert as Redis does, returns nothing for a count of 0 or less, and checks its options
+- fix: `ARGREP ... GLOB` supports negated sets such as `[^a]` and escapes, `*` matches newlines, and `NOCASE` is about ASCII letters only
 
 ## v2.42.0 - 2026-12-21
 

@@ -484,6 +484,30 @@ def test_scan_and_grep_arguments_are_checked(r: ClientType):
             raw_command(r, "ARGREP", key, "-", "+", "LIMIT", 1)
 
 
+@pytest.mark.parametrize(
+    "pattern,expected",
+    [
+        ("[fb]oo", [0, 1]),
+        ("[^f]oo", [1, 2]),
+        ("f?o", [0]),
+        ("a*b", [3]),
+        ("\\*", [4]),
+        ("[a-g]oo", [0, 1]),
+        ("*.*", [5]),
+    ],
+)
+def test_argrep_glob_syntax(r: ClientType, pattern: str, expected: list[int]):
+    r.arset("arr", 0, "foo", "boo", "Foo", "a\nb", "*", "x.y")
+    assert raw_command(r, "ARGREP", "arr", "-", "+", "GLOB", pattern) == expected
+
+
+def test_argrep_nocase_is_for_ascii(r: ClientType):
+    r.arset("arr", 0, "É", "é", "AB", "ab")
+    for kind in ("EXACT", "MATCH", "GLOB", "RE"):
+        assert raw_command(r, "ARGREP", "arr", "-", "+", kind, "é", "NOCASE") == [1]
+        assert raw_command(r, "ARGREP", "arr", "-", "+", kind, "aB", "NOCASE") == [2, 3]
+
+
 # ── AROP ──────────────────────────────────────────────────────────────────────
 
 

@@ -6,6 +6,7 @@ import re
 from decimal import Context, Decimal
 from typing import Callable
 
+from fakeredis._helpers import compile_pattern
 from fakeredis.model._base_type import BaseModel
 
 # Redis keeps 2**64 - 1 as a marker, so the largest index is one less
@@ -49,6 +50,22 @@ def _format_number(number: Decimal) -> bytes:
         return (text.rstrip("0").rstrip(".") if "." in text else text).encode()
     mantissa = f"{number.scaleb(-exponent):f}"
     return f"{mantissa.rstrip('0').rstrip('.') if '.' in mantissa else mantissa}e{exponent:+03d}".encode()
+
+
+def _compile_predicate(kind: str, pattern: bytes, nocase: bool) -> Callable[[bytes], bool]:
+    """The test an ARGREP predicate stands for. Ignoring case is about ASCII letters only, as `bytes` methods do it."""
+    if kind == "re":
+        regex = re.compile(pattern, re.IGNORECASE if nocase else 0)
+        return lambda value: regex.search(value) is not None
+    if nocase:
+        case_sensitive = _compile_predicate(kind, pattern.lower(), False)
+        return lambda value: case_sensitive(value.lower())
+    if kind == "exact":
+        return lambda value: value == pattern
+    if kind == "match":
+        return lambda value: pattern in value
+    glob = compile_pattern(pattern)
+    return lambda value: glob.match(value) is not None
 
 
 class Array(BaseModel):
@@ -135,7 +152,7 @@ class Array(BaseModel):
         self,
         start: int,
         end: int,
-        predicates: list[tuple[str, str]],
+        predicates: list[tuple[str, bytes]],
         use_and: bool,
         limit: int | None,
         nocase: bool,
@@ -146,26 +163,11 @@ class Array(BaseModel):
         else:
             indices = sorted((k for k in self._data if end <= k <= start), reverse=True)
 
+        tests = [_compile_predicate(kind, pattern, nocase) for kind, pattern in predicates]
         results: list[tuple[int, bytes]] = []
         for idx in indices:
             val = self._data[idx]
-            text = val.decode(errors="replace")
-            if nocase:
-                text = text.lower()
-
-            matches = []
-            for kind, pattern in predicates:
-                p = pattern.lower() if nocase else pattern
-                if kind == "exact":
-                    matches.append(text == p)
-                elif kind == "match":
-                    matches.append(p in text)
-                elif kind == "glob":
-                    matches.append(_glob_match(p, text))
-                elif kind == "re":
-                    flags = re.IGNORECASE if nocase else 0
-                    matches.append(bool(re.search(pattern, val.decode(errors="replace"), flags)))
-
+            matches = [test(val) for test in tests]
             if not matches:
                 continue
             hit = all(matches) if use_and else any(matches)
@@ -201,9 +203,3 @@ class Array(BaseModel):
         if operation == "sum":
             return _format_number(functools.reduce(_LONG_DOUBLE.add, numbers))
         return _format_number(min(numbers) if operation == "min" else max(numbers))
-
-
-def _glob_match(pattern: str, text: str) -> bool:
-    """Translate a glob pattern to regex and match."""
-    regex = re.escape(pattern).replace(r"\*", ".*").replace(r"\?", ".").replace(r"\[", "[").replace(r"\]", "]")
-    return bool(re.fullmatch(regex, text))
