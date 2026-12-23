@@ -494,6 +494,17 @@
     "key_specs": [],
     "subcommands": []
   },
+  "bitfield_ro": {
+    "arity": -2,
+    "flags": ["readonly", "fast"],
+    "first_key": 1,
+    "last_key": 1,
+    "step": 1,
+    "acl_categories": ["@bitmap", "@fast", "@read"],
+    "tips": [],
+    "key_specs": [],
+    "subcommands": []
+  },
   "bitop": {
     "arity": -4,
     "flags": ["write", "denyoom"],
