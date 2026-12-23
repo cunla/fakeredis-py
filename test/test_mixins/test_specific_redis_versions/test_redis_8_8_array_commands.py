@@ -362,7 +362,7 @@ def _sparse_arrays(r: ClientType) -> None:
     r.ardel("log", 1)
 
 
-@pytest.mark.supported_server_versions(max_redis_ver="8.11")
+@pytest.mark.supported_server_versions(min_redis_ver="8.8", max_redis_ver="8.11")
 def test_arlastitems_reads_as_many_indexes_as_there_are_elements(r: ClientType):
     _sparse_arrays(r)
     assert r.arlastitems("arr", 5) == [b"x", b"y"]

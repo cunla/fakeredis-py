@@ -31,18 +31,20 @@ def test_jsonsetnx(r: ClientType):
     assert r.json().set("test_key", "$.group", {"data": "value"}, nx=True) is None
 
 
-def test_json_arrindex_finds_last_element(r: ClientType):
+def test_json_arrindex_finds_last_element(r: ClientType, real_server_details: ServerDetails):
     r.json().set("j", "$", [1, 2, 3, 1])
     assert raw_command(r, "JSON.ARRINDEX", "j", "$", "3") == [2]
     assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "1") == [3]
     assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "1", "0") == [3]  # a stop of 0 is the end of the array
     assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "-1") == [3]
-    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "99") == [3]  # a start past the end is the last element
+    # A start past the end is the last element, except for KiviDB
+    past_the_end = -1 if real_server_details.server_type == "kividb" else 3
+    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "99") == [past_the_end]
     r.json().set("empty", "$", [])
     assert raw_command(r, "JSON.ARRINDEX", "empty", "$", "1") == [-1]
 
 
-@pytest.mark.unsupported_server_types("dragonfly")  # its stop is inclusive
+@pytest.mark.unsupported_server_types("valkey", "dragonfly")  # Dragonfly's stop is inclusive
 def test_json_arrindex_stop_is_exclusive(r: ClientType):
     r.json().set("j", "$", [1, 2, 3, 1])
     assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "1", "3") == [-1]
@@ -63,13 +65,13 @@ def test_json_set_new_key_must_be_at_root(r: ClientType, real_server_details: Se
     assert r.exists("new") == 0
 
 
-@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+@pytest.mark.unsupported_server_types("valkey", "dragonfly", "kividb")
 def test_json_set_new_key_not_at_root_xx(r: ClientType):
     assert raw_command(r, "JSON.SET", "new", "$.a", "1", "XX") is None
     assert r.exists("new") == 0
 
 
-@pytest.mark.unsupported_server_types("dragonfly")
+@pytest.mark.unsupported_server_types("valkey", "dragonfly", "kividb")  # KiviDB stores the pairs before the bad one
 @pytest.mark.supported_server_versions(min_redis_ver="7.1")
 def test_json_mset_new_key_must_be_at_root(r: ClientType):
     r.json().set("old", "$", {"a": 1})

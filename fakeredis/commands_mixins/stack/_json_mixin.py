@@ -797,7 +797,8 @@ class JSONCommandsMixin(CommandsMixinBase):
                 return None
             # A start past the end is read as the last element, and a stop of 0 as the end of the array
             length = len(value)
-            start = max(0, length + start_arg) if start_arg < 0 else min(start_arg, max(0, length - 1))
+            last = length if self.server_type == "kividb" else length - 1  # KiviDB finds nothing past the end
+            start = max(0, length + start_arg) if start_arg < 0 else min(start_arg, max(0, last))
             stop = max(0, length + stop_arg) if stop_arg < 0 else min(stop_arg or length, length)
             for index in range(start, stop):
                 if value[index] == expected_value and type(value[index]) is type(expected_value):
