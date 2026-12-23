@@ -25,6 +25,7 @@ toc_depth: 2
 - fix: `ARGETRANGE` refuses ranges longer than 1,000,000 items
 - fix: `ARSCAN` and `ARGREP` refuse a `LIMIT` that is not positive, and check their options on a missing key too
 - fix: `AROP ... AND` of three or more values no longer restarts from a later one, and `AND`/`OR`/`XOR` ignore values that are not numbers and keep large integers exact
+- fix: `AROP ... SUM`/`MIN`/`MAX` no longer raise a Python exception on `inf` and `nan`, and compute with the precision of Redis
 
 ## v2.42.0 - 2026-12-21
 

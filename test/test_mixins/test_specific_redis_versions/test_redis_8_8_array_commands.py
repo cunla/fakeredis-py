@@ -430,6 +430,28 @@ def test_arop_bitwise(r: ClientType, values: tuple[Any, ...], and_: Any, or_: An
     assert raw_command(r, "AROP", "arr", 0, 9, "XOR") == xor
 
 
+@pytest.mark.parametrize(
+    "values,sum_,min_,max_",
+    [
+        (("0.1", "0.2"), b"0.3", b"0.1", b"0.2"),
+        (("inf", "1"), b"inf", b"1", b"inf"),
+        (("nan", "1", "x"), b"1", b"1", b"1"),
+        (("9007199254740993", "0"), b"9007199254740993", b"0", b"9007199254740993"),
+        (("9223372036854775807",), b"9.2233720368547758e+18", b"9.2233720368547758e+18", b"9.2233720368547758e+18"),
+        (("1e-7", "0"), b"1e-07", b"0", b"1e-07"),
+        (("1e20", "100"), b"1e+20", b"100", b"1e+20"),
+        (("1.9", "-1.9"), b"0", b"-1.9", b"1.9"),
+        (("100", "200"), b"300", b"100", b"200"),
+        (("x", " 1", "1 ", "1_0"), None, None, None),
+    ],
+)
+def test_arop_arithmetic(r: ClientType, values: tuple[str, ...], sum_: Any, min_: Any, max_: Any):
+    r.arset("arr", 0, *values)
+    assert raw_command(r, "AROP", "arr", 0, 9, "SUM") == sum_
+    assert raw_command(r, "AROP", "arr", 0, 9, "MIN") == min_
+    assert raw_command(r, "AROP", "arr", 0, 9, "MAX") == max_
+
+
 def test_arop_missing_key(r: ClientType):
     assert r.arop("nokey", 0, 5, ArrayAggregateOperations.SUM) is None
 

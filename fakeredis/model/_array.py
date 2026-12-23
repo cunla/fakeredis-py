@@ -3,7 +3,7 @@ from __future__ import annotations
 import functools
 import operator
 import re
-from decimal import Decimal
+from decimal import Context, Decimal
 from typing import Callable
 
 from fakeredis.model._base_type import BaseModel
@@ -18,6 +18,8 @@ _BITWISE_OPERATIONS: dict[str, Callable[[int, int], int]] = {
 }
 _DECIMAL_NUMBER = re.compile(rb"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)(e[+-]?[0-9]+)?|[+-]?inf(inity)?", re.IGNORECASE)
 _HEX_INTEGER = re.compile(rb"[+-]?0x[0-9a-f]+", re.IGNORECASE)
+# The precision of a long double, with inf - inf giving nan rather than an exception
+_LONG_DOUBLE = Context(prec=34, traps=[])
 
 
 def _parse_number(value: bytes) -> Decimal | None:
@@ -30,6 +32,23 @@ def _parse_number(value: bytes) -> Decimal | None:
     if number.is_finite() and number and number.adjusted() > 4932:  # Overflows a long double
         return None
     return number
+
+
+def _format_number(number: Decimal) -> bytes:
+    """What C's `%.17Lg` prints."""
+    if number.is_nan():
+        return b"nan"
+    if number.is_infinite():
+        return b"-inf" if number < 0 else b"inf"
+    if not number:
+        return b"-0" if number.is_signed() else b"0"
+    number = Context(prec=17).plus(number)
+    exponent = number.adjusted()
+    if -4 <= exponent < 17:
+        text = f"{number:f}"
+        return (text.rstrip("0").rstrip(".") if "." in text else text).encode()
+    mantissa = f"{number.scaleb(-exponent):f}"
+    return f"{mantissa.rstrip('0').rstrip('.') if '.' in mantissa else mantissa}e{exponent:+03d}".encode()
 
 
 class Array(BaseModel):
@@ -164,31 +183,12 @@ class Array(BaseModel):
             integers = [n for n in map(int, numbers) if -(2**63) <= n < 2**63]
             return functools.reduce(_BITWISE_OPERATIONS[operation], integers) if integers else None
 
-        # SUM, MIN, MAX
-        nums = []
-        for v in values:
-            try:
-                nums.append(float(v))
-            except (ValueError, OverflowError):
-                pass
-        if not nums:
+        numbers = [n for n in map(_parse_number, values) if n is not None]
+        if not numbers:
             return None
         if operation == "sum":
-            total = sum(nums)
-            if total == int(total):
-                return str(int(total)).encode()
-            return str(total).encode()
-        if operation == "min":
-            m = min(nums)
-            if m == int(m):
-                return str(int(m)).encode()
-            return str(m).encode()
-        if operation == "max":
-            m = max(nums)
-            if m == int(m):
-                return str(int(m)).encode()
-            return str(m).encode()
-        return None
+            return _format_number(functools.reduce(_LONG_DOUBLE.add, numbers))
+        return _format_number(min(numbers) if operation == "min" else max(numbers))
 
 
 def _glob_match(pattern: str, text: str) -> bool:
