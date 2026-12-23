@@ -90,10 +90,24 @@ class Array(BaseModel):
             return True
         return False
 
-    def truncate_at(self, size: int) -> None:
-        """Remove all elements at index >= size (used by ARRING)."""
-        for k in [k for k in self._data if k >= size]:
-            self.delete(k)
+    def resize_ring(self, size: int) -> None:
+        """Lay the latest items out again, oldest first from index 0, when ARRING is given another ring size.
+
+        That is needed when the ring shrinks, and when it grows after it had wrapped. Only the unbroken run of items
+        ending at the last one written is kept: it stops at the first empty index.
+        """
+        span = self.length()
+        wrapped = 0 < self._cursor < span
+        if span == 0 or size == span or (size > span and not wrapped):
+            return
+        index = (self._cursor - 1) % span if self._cursor else span - 1
+        kept: list[bytes] = []
+        while len(kept) < min(size, span) and index in self._data:
+            kept.append(self._data[index])
+            index = (index - 1) % span
+        self._data = dict(enumerate(reversed(kept)))
+        self._insertion_order = dict.fromkeys(self._data)
+        self._cursor = len(kept)
 
     def record_insert(self, index: int) -> None:
         """Record an ARINSERT/ARRING insertion for ARLASTITEMS tracking."""

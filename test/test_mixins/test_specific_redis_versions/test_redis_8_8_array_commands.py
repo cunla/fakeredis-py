@@ -281,6 +281,38 @@ def test_arring_truncates(r: ClientType):
     assert r.arlen("arr") <= 3  # truncated to size 3
 
 
+def test_arring_shrink_keeps_the_latest_items(r: ClientType):
+    r.arring("ring", 3, "a", "b", "c", "d")  # d b c
+    assert r.arring("ring", 2, "e") == 0
+    assert r.argetrange("ring", 0, 2) == [b"e", b"d", None]
+    assert r.arnext("ring") == 1
+
+
+def test_arring_grow_after_wrapping_keeps_the_order(r: ClientType):
+    r.arring("ring", 3, "a", "b", "c", "d")  # d b c
+    assert r.arring("ring", 5, "e") == 3
+    assert r.argetrange("ring", 0, 4) == [b"b", b"c", b"d", b"e", None]
+
+
+def test_arring_grow_before_wrapping(r: ClientType):
+    r.arring("ring", 3, "a", "b", "c")
+    assert r.arring("ring", 5, "d") == 3
+    assert r.argetrange("ring", 0, 4) == [b"a", b"b", b"c", b"d", None]
+
+
+def test_arring_grow_after_seeking_to_the_start(r: ClientType):
+    r.arring("ring", 3, "a", "b", "c", "d")
+    r.arseek("ring", 0)
+    assert r.arring("ring", 5, "e") == 0
+    assert r.argetrange("ring", 0, 3) == [b"e", b"b", b"c", None]
+
+
+def test_arring_resize_stops_at_a_hole(r: ClientType):
+    r.armset("ring", {0: "a", 2: "c", 3: "d"})
+    assert r.arring("ring", 3, "e") == 2
+    assert r.argetrange("ring", 0, 3) == [b"c", b"d", b"e", None]
+
+
 # ── ARLASTITEMS ───────────────────────────────────────────────────────────────
 
 

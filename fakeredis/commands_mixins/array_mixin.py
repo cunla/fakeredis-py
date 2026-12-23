@@ -107,8 +107,7 @@ class ArrayCommandsMixin(CommandsMixinBase):
         if size <= 0:
             raise SimpleError(_SIZE_NOT_POSITIVE_MSG)
         arr: Array = key.value
-        if arr.length() > size:
-            arr.truncate_at(size)
+        arr.resize_ring(size)
         last_idx = 0
         for val in [first_val] + list(more_vals):
             last_idx = arr._cursor % size
