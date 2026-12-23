@@ -1143,6 +1143,17 @@
     "key_specs": [],
     "subcommands": []
   },
+  "eval_ro": {
+    "arity": -3,
+    "flags": ["readonly", "noscript", "stale", "skip_monitor", "no_mandatory_keys", "movablekeys", "script_runner"],
+    "first_key": 2,
+    "last_key": 2,
+    "step": 1,
+    "acl_categories": ["@scripting", "@slow"],
+    "tips": [],
+    "key_specs": [],
+    "subcommands": []
+  },
   "evalsha": {
     "arity": -3,
     "flags": ["noscript", "stale", "skip_monitor", "no_mandatory_keys", "movablekeys", "script_runner"],
