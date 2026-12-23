@@ -98,7 +98,9 @@ def test_client_list_type(r: ClientType, create_connection):
 def test_client_list_filter_errors(r: ClientType, real_server_details: ServerDetails):
     with pytest.raises(RESPONSE_ERRORS, match="Unknown client type 'foo'"):
         raw_command(r, "CLIENT", "LIST", "TYPE", "foo")
-    invalid_id = "syntax error" if real_server_details.server_type == "valkey" else "Invalid client ID"
+    invalid_id = {"valkey": "syntax error", "kividb": "client-id should be greater than 0"}.get(
+        real_server_details.server_type, "Invalid client ID"
+    )
     with pytest.raises(RESPONSE_ERRORS, match=invalid_id):
         raw_command(r, "CLIENT", "LIST", "ID", "x")
     for args in (["TYPE"], ["ID"], ["FOO"]):

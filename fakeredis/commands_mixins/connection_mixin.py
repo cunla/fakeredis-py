@@ -92,8 +92,8 @@ class ConnectionCommandsMixin(CommandsMixinBase):
         filter_ids: set[int] = set()
         i = 0
         while i < len(args):
-            if i > 0 and self.server_type != "valkey":
-                raise SimpleError(msgs.SYNTAX_ERROR_MSG)  # Only valkey combines filters
+            if i > 0 and self.server_type not in ("valkey", "kividb"):
+                raise SimpleError(msgs.SYNTAX_ERROR_MSG)  # Only valkey and KiviDB combine filters
             if casematch(args[i], b"TYPE") and i + 1 < len(args):
                 client_type = args[i + 1].lower()
                 if client_type not in CLIENT_KILL_TYPES:
@@ -114,9 +114,11 @@ class ConnectionCommandsMixin(CommandsMixinBase):
         return b"\n".join(res)
 
     def _decode_client_list_id(self, value: bytes) -> int:
-        if self.server_type != "valkey":
+        if self.server_type not in ("valkey", "kividb"):
             return Int.decode(value, CLIENT_LIST_INVALID_ID_MSG)
-        client_id = Int.decode(value, msgs.SYNTAX_ERROR_MSG)
+        client_id = Int.decode(
+            value, msgs.SYNTAX_ERROR_MSG if self.server_type == "valkey" else msgs.CLIENT_KILL_INVALID_ID_MSG
+        )
         if client_id <= 0:
             raise SimpleError(msgs.CLIENT_KILL_INVALID_ID_MSG)
         return client_id
