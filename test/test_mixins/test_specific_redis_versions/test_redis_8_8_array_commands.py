@@ -364,6 +364,24 @@ def test_argrep_missing_key(r: ClientType):
     assert r.argrep("nokey", 0, 10, [(ArrayPredicateType.MATCH, "x")]) == []
 
 
+def test_scan_and_grep_arguments_are_checked(r: ClientType):
+    r.arset("arr", 0, "a", "b")
+    for key in ("arr", "nokey"):
+        for command in (("ARSCAN", key, 0, 5), ("ARGREP", key, "-", "+", "MATCH", "a")):
+            for limit in (0, -1):
+                with pytest.raises(RESPONSE_ERRORS, match="LIMIT must be positive"):
+                    raw_command(r, *command, "LIMIT", limit)
+            with pytest.raises(RESPONSE_ERRORS, match="value is not an integer or out of range"):
+                raw_command(r, *command, "LIMIT", "x")
+            with pytest.raises(RESPONSE_ERRORS, match="syntax error"):
+                raw_command(r, *command, "FOO", 1)
+        for command in (("ARSCAN", key, 0, 5, "LIMIT"), ("ARGREP", key, "-", "+"), ("ARGREP", key, "-", "+", "MATCH")):
+            with pytest.raises(RESPONSE_ERRORS, match="wrong number of arguments for 'ar"):
+                raw_command(r, *command)
+        with pytest.raises(RESPONSE_ERRORS, match="syntax error"):
+            raw_command(r, "ARGREP", key, "-", "+", "LIMIT", 1)
+
+
 # ── AROP ──────────────────────────────────────────────────────────────────────
 
 

@@ -16,6 +16,7 @@ _INDEX_OVERFLOW_MSG = "ERR array index overflow"
 _INSERT_INDEX_OVERFLOW_MSG = "ERR insert index overflow"
 _RANGE_TOO_LONG_MSG = "ERR range exceeds maximum of {} items"
 _MAX_RANGE_ITEMS = 1_000_000
+_LIMIT_NOT_POSITIVE_MSG = "ERR LIMIT must be positive"
 _INVALID_SIZE = "ERR invalid size"
 _UNKNOWN_OP = "ERR unknown operation"
 
@@ -46,6 +47,13 @@ def _parse_range_bound(val: bytes, array: Array) -> int:
     if val == b"+":
         return max(array.length() - 1, 0)
     return ArrayIndex.decode(val)
+
+
+def _parse_limit(val: bytes) -> int:
+    limit = Int.decode(val)
+    if limit <= 0:
+        raise SimpleError(_LIMIT_NOT_POSITIVE_MSG)
+    return limit
 
 
 class ArrayCommandsMixin(CommandsMixinBase):
@@ -209,23 +217,16 @@ class ArrayCommandsMixin(CommandsMixinBase):
 
     @command((Key(Array), ArrayIndex, ArrayIndex), (bytes,))
     def arscan(self, key: CommandItem, start: int, end: int, *args: bytes) -> list[Any]:
+        if len(args) not in (0, 2):
+            raise SimpleError(msgs.WRONG_ARGS_MSG6.format("arscan"))
+        limit: int | None = None
+        if args:
+            if not casematch(args[0], b"limit"):
+                raise SimpleError(msgs.SYNTAX_ERROR_MSG)
+            limit = _parse_limit(args[1])
         if not key:
             return []
         arr: Array = key.value
-        limit: int | None = None
-        i = 0
-        while i < len(args):
-            if casematch(args[i], b"limit"):
-                if i + 1 >= len(args):
-                    raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-                try:
-                    limit = int(args[i + 1])
-                except ValueError:
-                    raise SimpleError(msgs.INVALID_INT_MSG)
-                i += 2
-            else:
-                raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-
         pairs = arr.scan_range(start, end, limit)
         return [[self._index_reply(idx), val] for idx, val in pairs]
 
@@ -234,8 +235,8 @@ class ArrayCommandsMixin(CommandsMixinBase):
         arr: Array = key.value
         start = _parse_range_bound(start_b, arr)
         end = _parse_range_bound(end_b, arr)
-        if not key:
-            return []
+        if len(args) < 2:
+            raise SimpleError(msgs.WRONG_ARGS_MSG6.format("argrep"))
 
         predicates: list[tuple[str, str]] = []
         use_and = False
@@ -261,10 +262,7 @@ class ArrayCommandsMixin(CommandsMixinBase):
             elif casematch(a, b"limit"):
                 if i + 1 >= len(args):
                     raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-                try:
-                    limit = int(args[i + 1])
-                except ValueError:
-                    raise SimpleError(msgs.INVALID_INT_MSG)
+                limit = _parse_limit(args[i + 1])
                 i += 2
             elif casematch(a, b"withvalues"):
                 withvalues = True
@@ -277,6 +275,8 @@ class ArrayCommandsMixin(CommandsMixinBase):
 
         if not predicates:
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
+        if not key:
+            return []
 
         matches = arr.grep_range(start, end, predicates, use_and, limit, nocase)
         result: list[Any] = []

@@ -23,6 +23,7 @@ toc_depth: 2
 - fix: `XREAD` with `+` as the ID returns the last entry of the stream (#673)
 - fix: array commands (`AR*`) refuse negative and malformed indexes with `invalid array index`, even on a missing key, and accept every index up to 2^64-2
 - fix: `ARGETRANGE` refuses ranges longer than 1,000,000 items
+- fix: `ARSCAN` and `ARGREP` refuse a `LIMIT` that is not positive, and check their options on a missing key too
 
 ## v2.42.0 - 2026-12-21
 
