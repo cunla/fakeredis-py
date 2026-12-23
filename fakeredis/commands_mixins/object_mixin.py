@@ -1,25 +1,31 @@
-"""Commands about how a value is stored: OBJECT ENCODING.
+"""Commands about how a value is stored: OBJECT ENCODING and MEMORY USAGE.
 
-fakeredis keeps plain Python objects, so the encoding is worked out from the value as it is now, with the limits of the
+fakeredis keeps plain Python objects, so both are worked out from the value as it is now, with the limits of the
 server's configuration. Redis also remembers how the value got there: a set that outgrew its listpack stays a hashtable
 when it shrinks, and a string changed by APPEND is `raw` however short.
 """
 
 from __future__ import annotations
 
+import pickle
 from collections.abc import Collection
 
+from fakeredis import _msgs as msgs
 from fakeredis._command_args_parsing import Int
 from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
-from fakeredis._helpers import SimpleError
+from fakeredis._helpers import SimpleError, casematch
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import Array, ExpiringMembersSet, Hash, XStream, ZSet
 
-# What a listpack takes besides its items
+# What a listpack takes besides its items, and what each item in it takes at least
 _LISTPACK_OVERHEAD = 7
+_LISTPACK_ITEM_OVERHEAD = 2
 # What the time a key expires at takes, where it is stored along with a short string
 _EXPIRY_SIZE = 8
+# Rough sizes, in bytes, for MEMORY USAGE
+_KEY_OVERHEAD = 24
+_NODE_OVERHEAD = {b"hashtable": 48, b"skiplist": 80, b"btree": 24, b"intset": 0, b"quicklist": 8}
 
 
 def _is_integer(value: bytes) -> bool:
@@ -102,3 +108,30 @@ class ObjectCommandsMixin(CommandsMixinBase):
     @command(name="OBJECT ENCODING", fixed=(Key(),), server_types=("redis", "valkey", "kividb"))
     def object_encoding(self, key: CommandItem) -> bytes | None:
         return self._encoding(key) if key else None
+
+    @command(name="MEMORY USAGE", fixed=(Key(),), repeat=(bytes,))
+    def memory_usage(self, key: CommandItem, *args: bytes) -> int | None:
+        # Dragonfly takes no notice of what follows the key
+        options = args if self.server_type != "dragonfly" else ()
+        if options and (len(options) != 2 or not casematch(options[0], b"samples") or Int.decode(options[1]) < 0):
+            raise SimpleError(msgs.SYNTAX_ERROR_MSG)
+        if not key:
+            return None
+        size = _KEY_OVERHEAD + len(key.key) + self._value_size(key)
+        return (size + 7) // 8 * 8  # allocators hand out multiples of 8 bytes
+
+    def _value_size(self, item: CommandItem) -> int:
+        value = item.value
+        encoding = self._encoding(item)
+        if isinstance(value, bytes):
+            return 0 if encoding == b"int" else len(value)
+        items: list[bytes]
+        if isinstance(value, Hash):
+            fields = value.getall()
+            items = [*fields, *fields.values()]
+        elif isinstance(value, (list, ExpiringMembersSet, ZSet)):
+            items = list(value)
+        else:
+            return len(pickle.dumps(value))
+        overhead = _NODE_OVERHEAD.get(encoding, _LISTPACK_ITEM_OVERHEAD)
+        return _LISTPACK_OVERHEAD + sum(len(item) + overhead for item in items)

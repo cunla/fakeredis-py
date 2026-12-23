@@ -1,4 +1,4 @@
-# Redis `server` commands (25/85 implemented)
+# Redis `server` commands (26/85 implemented)
 
 ## [ACL CAT](https://redis.io/commands/acl-cat/)
 
@@ -87,6 +87,10 @@ Returns information and statistics about the server.
 ## [LASTSAVE](https://redis.io/commands/lastsave/)
 
 Returns the Unix timestamp of the last successful save to disk.
+
+## [MEMORY USAGE](https://redis.io/commands/memory-usage/)
+
+Estimates the memory usage of a key.
 
 ## [SAVE](https://redis.io/commands/save/)
 
@@ -259,10 +263,6 @@ Asks the allocator to release memory.
 #### [MEMORY STATS](https://redis.io/commands/memory-stats/) <small>(not implemented)</small>
 
 Returns details about memory usage.
-
-#### [MEMORY USAGE](https://redis.io/commands/memory-usage/) <small>(not implemented)</small>
-
-Estimates the memory usage of a key.
 
 #### [MODULE](https://redis.io/commands/module/) <small>(not implemented)</small>
 

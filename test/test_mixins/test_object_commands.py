@@ -128,3 +128,35 @@ def test_object_encoding_follows_the_configuration(r: ClientType):
 @pytest.mark.unsupported_server_types("dragonfly")
 def test_object_encoding_missing_key(r: ClientType):
     assert raw_command(r, "OBJECT", "ENCODING", "nokey") is None
+
+
+@pytest.mark.unsupported_server_types("dragonfly")  # which leaves out what is stored inline
+def test_memory_usage(r: ClientType):
+    assert r.memory_usage("nokey") is None
+    r.set("short", "x" * 100)
+    r.set("long", "x" * 10_000)
+    assert 100 <= r.memory_usage("short") < r.memory_usage("long")
+    assert r.memory_usage("long") >= 10_000
+
+
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_memory_usage_of_collections(r: ClientType):
+    r.rpush("list", *("x" * 50 for _ in range(100)))
+    r.sadd("set", *(f"{i:050}" for i in range(100)))
+    r.hset("hash", mapping={f"{i:025}": "v" * 25 for i in range(100)})
+    r.zadd("zset", {f"{i:050}": i for i in range(100)})
+    r.xadd("stream", {"f": "v" * 5000})
+    for key in ("list", "set", "hash", "zset", "stream"):
+        assert 5000 <= r.memory_usage(key) <= 50_000
+        assert r.memory_usage(key, samples=0) >= 5000
+
+
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_memory_usage_arguments_are_checked(r: ClientType):
+    r.set("k", "v")
+    for key in ("k", "nokey"):
+        for args in (("FOO",), ("SAMPLES",), ("SAMPLES", -1), ("FOO", 1), ("SAMPLES", 1, 2)):
+            with pytest.raises(RESPONSE_ERRORS, match="syntax error"):
+                raw_command(r, "MEMORY", "USAGE", key, *args)
+        with pytest.raises(RESPONSE_ERRORS, match="value is not an integer"):
+            raw_command(r, "MEMORY", "USAGE", key, "SAMPLES", "x")
