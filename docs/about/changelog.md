@@ -13,6 +13,7 @@ toc_depth: 2
 ### 🚀 Features
 
 - feat: Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
+- feat: Lua scripts and functions can use the `cmsgpack` library
 
 ### 🐛 Bug Fixes
 

@@ -299,6 +299,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
                     cjson.decode = cjson_decode
                     cjson.null = cjson_null
                     bit = libraries.bit
+                    cmsgpack = libraries.cmsgpack
 
                     KEYS = {{}}
                     ARGV = {{}}
@@ -327,7 +328,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
                 lambda *args: None,
                 lambda *args: None,
                 _lua_cjson_null,
-                lua_runtime.table_from({b"bit": {}}),
+                lua_runtime.table_from({b"bit": {}, b"cmsgpack": {}}),
             )
             s._lua_expected_globals = set(lua_runtime.globals().keys())
             expected_globals = s._lua_expected_globals
