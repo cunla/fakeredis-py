@@ -399,7 +399,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
                 if self.server_type == "kividb":
                     raise SimpleError(f"ERR {reason}")
                 if self.server_type != "dragonfly" and self.version >= (7,):
-                    raise SimpleError(f"ERR {message} script: {sha1.decode()}, on @user_script:{line}.")
+                    raise SimpleError(self._script_error_with_location(message, sha1, line))
             if self.server_type == "dragonfly":
                 raise SimpleError(msgs.DRAGONFLY_SCRIPT_ERROR_MSG.format(sha1.decode(), message))
             raise SimpleError(msgs.SCRIPT_ERROR_MSG.format(sha1.decode(), message))
@@ -413,6 +413,12 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         _check_for_lua_globals(lua_runtime, expected_globals)
 
         return self._convert_lua_result(result, nested=False)
+
+    def _script_error_with_location(self, message: str, sha1: bytes, line: str | int) -> str:
+        """An error as Redis 7 and Valkey report it, with the script and the line it comes from."""
+        # Valkey 9.1 dropped the SHA1, but not the word before it
+        script = "" if self.server_type == "valkey" and self.version >= (9, 1) else f"{sha1.decode()}, "
+        return f"ERR {message} script: {script}on @user_script:{line}."
 
     @command(name="EVALSHA", fixed=(bytes, Int), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
     def evalsha(self, sha1: bytes, numkeys: int, *keys_and_args: bytes) -> Any:

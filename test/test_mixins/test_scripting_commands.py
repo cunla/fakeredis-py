@@ -168,14 +168,15 @@ def test_eval_missing_global(r: ClientType, script: str):
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
 @pytest.mark.unsupported_server_types("dragonfly", "kividb")
-def test_eval_missing_global_error_location(r: ClientType):
+def test_eval_missing_global_error_location(r: ClientType, real_server_details: ServerDetails):
     script = "local x = 1\nreturn foo"
     with pytest.raises(RESPONSE_ERRORS) as ctx:
         r.eval(script, 0)
-    sha = hashlib.sha1(script.encode()).hexdigest()
-    assert str(ctx.value) == (
-        f"user_script:2: Script attempted to access nonexistent global variable 'foo' script: {sha}, on @user_script:2."
-    )
+    sha = f"{hashlib.sha1(script.encode()).hexdigest()}, "
+    if real_server_details.server_type == "valkey" and real_server_details.server_version >= (9, 1):
+        sha = ""  # Valkey 9.1 no longer names the script
+    message = "user_script:2: Script attempted to access nonexistent global variable 'foo'"
+    assert str(ctx.value) == f"{message} script: {sha}on @user_script:2."
 
 
 def test_eval_missing_global_can_be_caught(r: ClientType):
