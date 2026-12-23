@@ -75,6 +75,37 @@ def test_time(r: ClientType, mocker: MockerFixture):
     assert r.time() == (1234567891, 0)
 
 
+def _client_list_ids(r: ClientType, *args: object) -> set[int]:
+    reply = raw_command(r, "CLIENT", "LIST", *args)
+    if isinstance(reply, str):
+        reply = reply.encode()
+    return {int(field[3:]) for field in reply.split() if field.startswith(b"id=")}
+
+
+def test_client_list_type(r: ClientType, create_connection):
+    client_id = r.client_id()
+    subscriber = create_connection(db=2).pubsub()
+    subscriber.subscribe("channel")
+    assert subscriber.get_message(timeout=1)["type"] == "subscribe"
+    normal, pubsub = _client_list_ids(r, "TYPE", "normal"), _client_list_ids(r, "TYPE", "PUBSUB")
+    assert client_id in normal
+    assert len(pubsub) >= 1
+    assert not normal & pubsub
+    assert _client_list_ids(r, "TYPE", "master") == set()
+    subscriber.close()
+
+
+def test_client_list_filter_errors(r: ClientType, real_server_details: ServerDetails):
+    with pytest.raises(RESPONSE_ERRORS, match="Unknown client type 'foo'"):
+        raw_command(r, "CLIENT", "LIST", "TYPE", "foo")
+    invalid_id = "syntax error" if real_server_details.server_type == "valkey" else "Invalid client ID"
+    with pytest.raises(RESPONSE_ERRORS, match=invalid_id):
+        raw_command(r, "CLIENT", "LIST", "ID", "x")
+    for args in (["TYPE"], ["ID"], ["FOO"]):
+        with pytest.raises(RESPONSE_ERRORS, match="syntax error"):
+            raw_command(r, "CLIENT", "LIST", *args)
+
+
 @pytest.mark.unsupported_server_types("dragonfly")
 @pytest.mark.supported_server_versions(min_redis_ver="7")
 def test_client_list(r: ClientType):
