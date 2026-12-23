@@ -87,11 +87,11 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         if count < 0:
             raise SimpleError(msgs.INDEX_NEGATIVE_ERROR_MSG)
         zset = key.value
-        members = list(zset)
-        if reverse:
-            members.reverse()
-        members = members[:count]
-        res: list[Any] = [[bytes(member), zset.get(member)] for member in members]
+        size = len(zset)
+        start, stop = (max(0, size - count), size) if reverse else (0, count)
+        popped = list(zset.islice_score(start, stop, reverse)) if zset else []
+        members = [member for _, member in popped]
+        res: list[Any] = [[bytes(member), score] for score, member in popped]
         if flatten_list:
             res = list(itertools.chain.from_iterable(res))
         for item in members:

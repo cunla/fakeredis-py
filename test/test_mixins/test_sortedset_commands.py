@@ -49,6 +49,19 @@ def test_zpopmin_too_many(r: ClientType):
     )
 
 
+def test_zpop_with_equal_scores(r: ClientType):
+    r.zadd("foo", {"a": 1, "b": 1, "c": 1, "d": 2, "e": 2})
+    assert [member for member, _ in _zpop_pairs(r.zpopmin("foo", 2))] == [b"a", b"b"]
+    assert [member for member, _ in _zpop_pairs(r.zpopmax("foo", 2))] == [b"e", b"d"]
+    assert _zpop_pairs(r.zpopmax("foo", 5)) == [(b"c", 1.0)]
+    assert r.exists("foo") == 0
+    assert r.zpopmax("foo", 5) == []
+
+
+def _zpop_pairs(reply: list) -> list[tuple[bytes, float]]:
+    return [(member, score) for member, score in reply]
+
+
 def test_zpopmax(r: ClientType):
     r.zadd("foo", {"one": 1})
     r.zadd("foo", {"two": 2})

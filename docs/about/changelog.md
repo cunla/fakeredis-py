@@ -33,6 +33,7 @@ toc_depth: 2
 - fix: `ARGREP ... GLOB` supports negated sets such as `[^a]` and escapes, `*` matches newlines, and `NOCASE` is about ASCII letters only
 - fix: `ARGREP ... RE` matches a newline with `.`, and an invalid regular expression is a Redis error instead of a Python exception
 - fix: `ARINFO` refuses options other than `FULL`, and counts the slices of the array
+- perf: `ZPOPMIN` and `ZPOPMAX` take time in proportion to the count, instead of copying the whole sorted set
 
 ## v2.42.0 - 2026-12-21
 
