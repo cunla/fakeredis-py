@@ -1009,7 +1009,18 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["config set"]
+    "subcommands": ["config get", "config set"]
+  },
+  "config get": {
+    "arity": -3,
+    "flags": ["admin", "noscript", "loading", "stale"],
+    "first_key": 0,
+    "last_key": 0,
+    "step": 0,
+    "acl_categories": ["@admin", "@dangerous", "@slow"],
+    "tips": [],
+    "key_specs": [],
+    "subcommands": []
   },
   "config set": {
     "arity": -4,
