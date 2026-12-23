@@ -20,6 +20,7 @@ toc_depth: 2
 - fix: `GEORADIUS` and `GEORADIUSBYMEMBER` refuse `STORE`/`STOREDIST` along with `WITHDIST`, `WITHHASH` or `WITHCOORD`
 - fix: in Lua scripts, `cjson.encode({})` is `{}` instead of `[]`
 - fix: a Lua script reading a global that does not exist fails with `Script attempted to access nonexistent global variable`, instead of getting `nil`
+- fix: `XREAD` with `+` as the ID returns the last entry of the stream (#673)
 
 ## v2.42.0 - 2026-12-21
 

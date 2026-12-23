@@ -13,6 +13,10 @@ from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import StreamEntryKey, StreamGroup, StreamRangeTest, XStream
 from fakeredis.model._stream import MAX_ID_PART, MAX_KEY, MIN_KEY
 
+XREADGROUP_PLUS_ID_MSG = (
+    "ERR The + ID is meaningless in the context of XREADGROUP: you want to read the history of this consumer by "
+    "specifying a proper ID, or use the > ID to get new messages. The + ID would just return an empty result set."
+)
 XREAD_MAXCOUNT_NOT_POSITIVE_MSG = "ERR MAXCOUNT must be a positive integer"
 XREAD_MAXSIZE_NOT_POSITIVE_MSG = "ERR MAXSIZE must be a positive integer"
 XREAD_MAXCOUNT_BELOW_COUNT_MSG = "ERR MAXCOUNT must be greater than or equal to COUNT"
@@ -340,6 +344,9 @@ class StreamsCommandsMixin(CommandsMixinBase):
                 raise SimpleError(
                     msgs.XREADGROUP_KEY_OR_GROUP_NOT_FOUND_MSG.format(left_args[i].decode(), group_name.decode())
                 )
+            if left_args[i + num_streams] == b"+":
+                known = self._reads_last_entry_by_plus() and self.server_type != "kividb"
+                raise SimpleError(XREADGROUP_PLUS_ID_MSG if known else msgs.XADD_INVALID_ID)
             group_params.append((group, left_args[i], left_args[i + num_streams]))
         read = functools.partial(
             self._xreadgroup, consumer_name, group_params, count, maxcount, maxsize, noack, min_idle_time
@@ -812,8 +819,22 @@ class StreamsCommandsMixin(CommandsMixinBase):
             return [[k, v] for k, v in res.items()]
         return res
 
-    @staticmethod
-    def _parse_start_id(key: CommandItem, s: bytes) -> StreamRangeTest:
+    def _reads_last_entry_by_plus(self) -> bool:
+        """Whether XREAD takes `+` for the last entry of the stream, as Redis does since 7.4."""
+        if self.server_type == "dragonfly":
+            return False
+        return self.version >= ((8,) if self.server_type == "valkey" else (7, 4))
+
+    def _parse_start_id(self, key: CommandItem, s: bytes) -> StreamRangeTest:
+        if s == b"+":
+            if not self._reads_last_entry_by_plus():
+                raise SimpleError(msgs.XADD_INVALID_ID)
+            if key.value is None:
+                return StreamRangeTest.decode(b"0-0", exclusive=True)
+            if self.server_type == "valkey" or len(key.value) == 0:
+                # Valkey reads from the last ID the stream handed out, so it finds nothing if that entry was deleted.
+                return StreamRangeTest.decode(key.value.last_id.encode())
+            return StreamRangeTest.decode(key.value.last_item_key())
         if s == b"$":
             if key.value is None:
                 return StreamRangeTest.decode(b"0-0")
