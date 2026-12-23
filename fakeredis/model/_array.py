@@ -57,8 +57,6 @@ class Array(BaseModel):
     def __init__(self) -> None:
         self._data: dict[int, bytes] = {}
         self._cursor: int = 0
-        # ordered dict used as ordered set: index -> None, keyed by last-insert time
-        self._insertion_order: dict[int, None] = {}
 
     def __len__(self) -> int:
         return len(self._data)
@@ -86,7 +84,6 @@ class Array(BaseModel):
         """Delete element at index. Returns True if something was deleted."""
         if index in self._data:
             del self._data[index]
-            self._insertion_order.pop(index, None)
             return True
         return False
 
@@ -106,19 +103,20 @@ class Array(BaseModel):
             kept.append(self._data[index])
             index = (index - 1) % span
         self._data = dict(enumerate(reversed(kept)))
-        self._insertion_order = dict.fromkeys(self._data)
         self._cursor = len(kept)
 
-    def record_insert(self, index: int) -> None:
-        """Record an ARINSERT/ARRING insertion for ARLASTITEMS tracking."""
-        self._insertion_order.pop(index, None)
-        self._insertion_order[index] = None
+    def lastitems(self, count: int) -> list[bytes | None]:
+        """The values at `count` indexes, newest first: walking back from the last insert, or else from the end.
 
-    def lastitems(self, count: int) -> list[bytes]:
-        """Return the last `count` inserted values (oldest-first)."""
-        existing = [i for i in self._insertion_order if i in self._data]
-        recent = existing[-count:] if count < len(existing) else existing
-        return [self._data[i] for i in recent]
+        This follows positions rather than a history of inserts, so an empty index on the way gives None.
+        """
+        length = self.length()
+        index = (self._cursor or length) - 1
+        items: list[bytes | None] = []
+        for _ in range(count):
+            items.append(self._data.get(index))
+            index = (index or length) - 1
+        return items
 
     def scan_range(self, start: int, end: int, limit: int | None = None) -> list[tuple[int, bytes]]:
         """Return existing index-value pairs in [start, end] (inclusive).

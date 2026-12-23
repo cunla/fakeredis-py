@@ -17,6 +17,7 @@ _INSERT_INDEX_OVERFLOW_MSG = "ERR insert index overflow"
 _RANGE_TOO_LONG_MSG = "ERR range exceeds maximum of {} items"
 _MAX_RANGE_ITEMS = 1_000_000
 _LIMIT_NOT_POSITIVE_MSG = "ERR LIMIT must be positive"
+_INVALID_COUNT_MSG = "ERR invalid COUNT"
 _INVALID_SIZE_MSG = "ERR invalid size"
 _SIZE_NOT_POSITIVE_MSG = "ERR size must be positive"
 _UNKNOWN_OP = "ERR unknown operation"
@@ -95,7 +96,6 @@ class ArrayCommandsMixin(CommandsMixinBase):
         last_idx = arr._cursor
         for val in [first_val] + list(more_vals):
             arr.set(arr._cursor, val)
-            arr.record_insert(arr._cursor)
             last_idx = arr._cursor
             arr._cursor += 1
         key.updated()
@@ -112,7 +112,6 @@ class ArrayCommandsMixin(CommandsMixinBase):
         for val in [first_val] + list(more_vals):
             last_idx = arr._cursor % size
             arr.set(last_idx, val)
-            arr.record_insert(last_idx)
             # The cursor stays within the ring, up to one past its end
             arr._cursor = last_idx + 1
         key.updated()
@@ -206,16 +205,21 @@ class ArrayCommandsMixin(CommandsMixinBase):
         # Past the last index there is nowhere left to insert
         return self._index_reply(arr._cursor) if arr._cursor <= MAX_ARRAY_INDEX else None
 
-    @command((Key(Array, []), Int), (bytes,))
-    def arlastitems(self, key: CommandItem, count: int, *args: bytes) -> list[bytes]:
+    @command((Key(Array), bytes), (bytes,))
+    def arlastitems(self, key: CommandItem, count_b: bytes, *args: bytes) -> list[bytes | None]:
+        count = Int.decode(count_b, _INVALID_COUNT_MSG)
+        if count <= 0:
+            return []
+        if len(args) > 1:
+            raise SimpleError(msgs.WRONG_ARGS_MSG6.format("arlastitems"))
+        if args and not casematch(args[0], b"rev"):
+            raise SimpleError(msgs.SYNTAX_ERROR_MSG)
         if not key:
             return []
-        rev = any(casematch(a, b"rev") for a in args)
         arr: Array = key.value
-        items = arr.lastitems(count)
-        if rev:
-            items = list(reversed(items))
-        return items
+        # Empty indexes on the way count too, up to the number of elements, or since 8.12 the length of the array
+        newest_first = arr.lastitems(min(count, arr.length() if self.version >= (8, 12) else arr.count()))
+        return newest_first if args else newest_first[::-1]
 
     @command((Key(Array), ArrayIndex, ArrayIndex), (bytes,))
     def arscan(self, key: CommandItem, start: int, end: int, *args: bytes) -> list[Any]:

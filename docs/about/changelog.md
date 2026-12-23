@@ -29,6 +29,7 @@ toc_depth: 2
 - fix: `AROP` checks its operation and arguments on a missing key too, where `USED` and `MATCH` return 0
 - fix: the insert cursor wraps around with the ring in `ARRING`, so `ARNEXT` and `ARINSERT` go on from the right index
 - fix: `ARRING` with another ring size keeps the latest items, in order, instead of the ones at the lowest indexes
+- fix: `ARLASTITEMS` walks back over the indexes from the last insert as Redis does, returns nothing for a count of 0 or less, and checks its options
 
 ## v2.42.0 - 2026-12-21
 

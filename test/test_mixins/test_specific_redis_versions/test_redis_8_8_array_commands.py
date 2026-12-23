@@ -340,6 +340,60 @@ def test_arlastitems_ring(r: ClientType):
     assert b"v0" not in items
 
 
+def test_arlastitems_count_not_positive(r: ClientType):
+    r.arinsert("log", "a", "b")
+    assert r.arlastitems("log", 0) == []
+    assert r.arlastitems("log", -1) == []
+
+
+def test_arlastitems_follows_positions(r: ClientType):
+    r.arinsert("arr", "a", "b", "c")
+    r.ardel("arr", 1)
+    assert r.arlastitems("arr", 2) == [None, b"c"]
+    r.arseek("arr", 10)
+    r.arinsert("arr", "d")
+    assert r.arlastitems("arr", 2, rev=True) == [b"d", None]
+
+
+def _sparse_arrays(r: ClientType) -> None:
+    r.arset("arr", 3, "x")
+    r.arinsert("arr", "y")
+    r.arinsert("log", "a", "b", "c")
+    r.ardel("log", 1)
+
+
+@pytest.mark.supported_server_versions(max_redis_ver="8.11")
+def test_arlastitems_reads_as_many_indexes_as_there_are_elements(r: ClientType):
+    _sparse_arrays(r)
+    assert r.arlastitems("arr", 5) == [b"x", b"y"]
+    assert r.arlastitems("log", 5) == [None, b"c"]
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="8.12")
+def test_arlastitems_reads_up_to_the_length(r: ClientType):
+    _sparse_arrays(r)
+    assert r.arlastitems("arr", 5) == [None, None, b"x", b"y"]
+    assert r.arlastitems("arr", 3) == [None, b"x", b"y"]
+    assert r.arlastitems("log", 5) == [b"a", None, b"c"]
+
+
+def test_arlastitems_without_inserts_reads_from_the_end(r: ClientType):
+    r.arset("arr", 0, "a", "b", "c")
+    assert r.arlastitems("arr", 2) == [b"b", b"c"]
+
+
+def test_arlastitems_arguments_are_checked(r: ClientType):
+    for key in ("arr", "nokey"):
+        r.arset("arr", 0, "a")
+        for args, error in (
+            (("x",), "invalid COUNT"),
+            ((2, "FOO"), "syntax error"),
+            ((2, "REV", "REV"), "wrong number of arguments for 'arlastitems' command"),
+        ):
+            with pytest.raises(RESPONSE_ERRORS, match=error):
+                raw_command(r, "ARLASTITEMS", key, *args)
+
+
 def test_arlastitems_missing_key(r: ClientType):
     assert r.arlastitems("nokey", 3) == []
 
