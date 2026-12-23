@@ -14,6 +14,8 @@ from fakeredis.model._array import MAX_ARRAY_INDEX, Array
 _INVALID_INDEX_MSG = "ERR invalid array index"
 _INDEX_OVERFLOW_MSG = "ERR array index overflow"
 _INSERT_INDEX_OVERFLOW_MSG = "ERR insert index overflow"
+_RANGE_TOO_LONG_MSG = "ERR range exceeds maximum of {} items"
+_MAX_RANGE_ITEMS = 1_000_000
 _INVALID_SIZE = "ERR invalid size"
 _UNKNOWN_OP = "ERR unknown operation"
 
@@ -156,6 +158,8 @@ class ArrayCommandsMixin(CommandsMixinBase):
 
     @command((Key(Array), ArrayIndex, ArrayIndex))
     def argetrange(self, key: CommandItem, start: int, end: int) -> list[bytes | None]:
+        if abs(end - start) >= _MAX_RANGE_ITEMS:
+            raise SimpleError(_RANGE_TOO_LONG_MSG.format(_MAX_RANGE_ITEMS))
         if start <= end:
             indices = list(range(start, end + 1))
         else:

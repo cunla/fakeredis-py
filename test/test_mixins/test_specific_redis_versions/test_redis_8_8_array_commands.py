@@ -201,6 +201,14 @@ def test_argetrange_missing_key(r: ClientType):
     assert r.argetrange("nokey", 0, 5) == [None, None, None, None, None, None]
 
 
+def test_argetrange_too_long(r: ClientType):
+    r.arset("arr", 0, "a")
+    for key in ("arr", "nokey"):
+        for start, end in ((0, 1_000_000), (1_000_000, 0), (0, 2**64 - 2)):
+            with pytest.raises(RESPONSE_ERRORS, match="range exceeds maximum of 1000000 items"):
+                r.argetrange(key, start, end)
+
+
 # ── ARINSERT / ARNEXT / ARSEEK ────────────────────────────────────────────────
 
 
