@@ -421,6 +421,26 @@ def test_arscan_missing_key(r: ClientType):
     assert r.arscan("nokey", 0, 10) == []
 
 
+def test_arinfo_slices(r: ClientType):
+    r.armset("arr", {0: "a", 1: "b", 5000: "c", 10000: "d"})
+    info = raw_command(r, "ARINFO", "arr", "FULL")
+    if not isinstance(info, dict):
+        info = dict(zip(info[::2], info[1::2]))
+    info = {k.decode() if isinstance(k, bytes) else k: v for k, v in info.items()}
+    assert (info["count"], info["slices"], info["sparse-slices"]) == (4, 3, 3)
+    assert float(info["avg-sparse-size"]) == 4.0
+
+
+def test_arinfo_arguments_are_checked(r: ClientType):
+    r.arset("arr", 0, "a")
+    for key in ("arr", "nokey"):
+        for args in (("FOO",), ("FULL", "FULL")):
+            with pytest.raises(RESPONSE_ERRORS, match="syntax error"):
+                raw_command(r, "ARINFO", key, *args)
+    with pytest.raises(RESPONSE_ERRORS, match="no such key"):
+        raw_command(r, "ARINFO", "nokey")
+
+
 # ── ARGREP ────────────────────────────────────────────────────────────────────
 
 

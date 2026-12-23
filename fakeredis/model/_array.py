@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import operator
 import re
+from collections import Counter
 from decimal import Context, Decimal
 from typing import Callable
 
@@ -92,6 +93,10 @@ class Array(BaseModel):
     def count(self) -> int:
         """ARCOUNT: number of non-empty (set) elements."""
         return len(self._data)
+
+    def slice_sizes(self, slice_size: int) -> list[int]:
+        """How many elements there are in each slice of `slice_size` indexes that has any."""
+        return list(Counter(index // slice_size for index in self._data).values())
 
     def get(self, index: int) -> bytes | None:
         return self._data.get(index)

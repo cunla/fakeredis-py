@@ -34,6 +34,8 @@ _REGEX_ERRORS = {
 }
 _LIMIT_NOT_POSITIVE_MSG = "ERR LIMIT must be positive"
 _INVALID_COUNT_MSG = "ERR invalid COUNT"
+_SLICE_SIZE = 4096
+_MIN_SPARSE_SLICE_SIZE = 4
 _INVALID_SIZE_MSG = "ERR invalid size"
 _SIZE_NOT_POSITIVE_MSG = "ERR size must be positive"
 _UNKNOWN_OP = "ERR unknown operation"
@@ -344,10 +346,13 @@ class ArrayCommandsMixin(CommandsMixinBase):
 
     @command((Key(Array),), (bytes,))
     def arinfo(self, key: CommandItem, *args: bytes) -> Any:
+        if len(args) > 1 or (args and not casematch(args[0], b"full")):
+            raise SimpleError(msgs.SYNTAX_ERROR_MSG)
         if not key:
-            raise SimpleError("no such key")
+            raise SimpleError(msgs.NO_KEY_MSG)
         arr: Array = key.value
-        full = any(casematch(a, b"full") for a in args)
+        # Redis stores an array in slices of 4096 indexes; here all of them are reported as sparse
+        slices = arr.slice_sizes(_SLICE_SIZE)
         info: list[Any] = [
             b"count",
             arr.count(),
@@ -356,25 +361,25 @@ class ArrayCommandsMixin(CommandsMixinBase):
             b"next-insert-index",
             self._index_reply(arr._cursor) if arr._cursor <= MAX_ARRAY_INDEX else 0,
             b"slices",
-            1,
+            len(slices),
             b"directory-size",
             1,
             b"super-dir-entries",
             0,
             b"slice-size",
-            4096,
+            _SLICE_SIZE,
         ]
-        if full:
+        if args:
             info += [
                 b"dense-slices",
                 0,
                 b"sparse-slices",
-                1,
+                len(slices),
                 b"avg-dense-size",
                 0.0,
                 b"avg-dense-fill",
                 0.0,
                 b"avg-sparse-size",
-                float(arr.count() * 4),
+                sum(max(size, _MIN_SPARSE_SLICE_SIZE) for size in slices) / len(slices),
             ]
         return info
