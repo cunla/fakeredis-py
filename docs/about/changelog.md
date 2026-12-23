@@ -21,6 +21,7 @@ toc_depth: 2
 - fix: in Lua scripts, `cjson.encode({})` is `{}` instead of `[]`
 - fix: a Lua script reading a global that does not exist fails with `Script attempted to access nonexistent global variable`, instead of getting `nil`
 - fix: `XREAD` with `+` as the ID returns the last entry of the stream (#673)
+- fix: array commands (`AR*`) refuse negative and malformed indexes with `invalid array index`, even on a missing key, and accept every index up to 2^64-2
 
 ## v2.42.0 - 2026-12-21
 

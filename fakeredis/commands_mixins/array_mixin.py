@@ -1,38 +1,60 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fakeredis import _msgs as msgs
-from fakeredis._command_args_parsing import Int
+from fakeredis._command_args_parsing import Int, RedisType
 from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
 from fakeredis._helpers import SimpleError, casematch
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
-from fakeredis.model._array import Array
+from fakeredis.model._array import MAX_ARRAY_INDEX, Array
 
-_ARRAY_WRONG_TYPE = msgs.WRONGTYPE_MSG
-_INDEX_ERROR = "ERR index out of range"
+_INVALID_INDEX_MSG = "ERR invalid array index"
+_INDEX_OVERFLOW_MSG = "ERR array index overflow"
+_INSERT_INDEX_OVERFLOW_MSG = "ERR insert index overflow"
 _INVALID_SIZE = "ERR invalid size"
 _UNKNOWN_OP = "ERR unknown operation"
 
 
+class ArrayIndex(RedisType):
+    """Argument converter for an index of an array: an unsigned 64-bit integer, except the largest one."""
+
+    MAX_VALUE = MAX_ARRAY_INDEX
+
+    @classmethod
+    def decode(cls, value: bytes) -> int:
+        # What strtoull() reads: leading spaces, a plus sign and leading zeros are fine, anything after is not
+        if re.fullmatch(rb"\s*\+?[0-9]+", value) is None or int(value) > cls.MAX_VALUE:
+            raise SimpleError(_INVALID_INDEX_MSG)
+        return int(value)
+
+
+class ArrayCursor(ArrayIndex):
+    """Argument converter for the next index to insert at, which may be one past the last index."""
+
+    MAX_VALUE = MAX_ARRAY_INDEX + 1
+
+
 def _parse_range_bound(val: bytes, array: Array) -> int:
-    """Parse a range's start or end: b'-' → 0, b'+' → max index (0 if empty), otherwise int."""
+    """Parse a range's start or end: b'-' → 0, b'+' → max index (0 if empty), otherwise an index."""
     if val == b"-":
         return 0
     if val == b"+":
         return max(array.length() - 1, 0)
-    try:
-        return int(val)
-    except ValueError:
-        raise SimpleError(msgs.INVALID_INT_MSG)
+    return ArrayIndex.decode(val)
 
 
 class ArrayCommandsMixin(CommandsMixinBase):
-    @command((Key(Array), Int, bytes), (bytes,))
+    def _index_reply(self, index: int) -> int | bytes:
+        """An index or length in a reply: RESP2 integers are signed, so larger values are sent as strings."""
+        return index if index <= Int.MAX_VALUE or self._resp_version == 3 else str(index).encode()
+
+    @command((Key(Array), ArrayIndex, bytes), (bytes,))
     def arset(self, key: CommandItem, index: int, first_val: bytes, *more_vals: bytes) -> int:
-        if index < 0:
-            raise SimpleError(_INDEX_ERROR)
+        if index + len(more_vals) > MAX_ARRAY_INDEX:
+            raise SimpleError(_INDEX_OVERFLOW_MSG)
         arr: Array = key.value
         new_slots = 0
         for i, val in enumerate([first_val] + list(more_vals)):
@@ -41,23 +63,23 @@ class ArrayCommandsMixin(CommandsMixinBase):
         key.updated()
         return new_slots
 
-    @command((Key(Array), Int, bytes), (Int, bytes))
+    @command((Key(Array), ArrayIndex, bytes), (ArrayIndex, bytes))
     def armset(self, key: CommandItem, *args: Any) -> int:
         # args: index1, val1, index2, val2, ...
         arr: Array = key.value
         new_slots = 0
         for i in range(0, len(args), 2):
             idx, val = args[i], args[i + 1]
-            if idx < 0:
-                raise SimpleError(_INDEX_ERROR)
             if arr.set(idx, val):
                 new_slots += 1
         key.updated()
         return new_slots
 
     @command((Key(Array), bytes), (bytes,))
-    def arinsert(self, key: CommandItem, first_val: bytes, *more_vals: bytes) -> int:
+    def arinsert(self, key: CommandItem, first_val: bytes, *more_vals: bytes) -> int | bytes:
         arr: Array = key.value
+        if arr._cursor + len(more_vals) > MAX_ARRAY_INDEX:
+            raise SimpleError(_INSERT_INDEX_OVERFLOW_MSG)
         last_idx = arr._cursor
         for val in [first_val] + list(more_vals):
             arr.set(arr._cursor, val)
@@ -65,7 +87,7 @@ class ArrayCommandsMixin(CommandsMixinBase):
             last_idx = arr._cursor
             arr._cursor += 1
         key.updated()
-        return last_idx
+        return self._index_reply(last_idx)
 
     @command((Key(Array), Int, bytes), (bytes,))
     def arring(self, key: CommandItem, size: int, first_val: bytes, *more_vals: bytes) -> int:
@@ -84,7 +106,7 @@ class ArrayCommandsMixin(CommandsMixinBase):
         key.updated()
         return last_idx
 
-    @command((Key(Array, 0), Int), (Int,))
+    @command((Key(Array), ArrayIndex), (ArrayIndex,))
     def ardel(self, key: CommandItem, first_idx: int, *more_idx: int) -> int:
         if not key:
             return 0
@@ -97,7 +119,7 @@ class ArrayCommandsMixin(CommandsMixinBase):
             key.updated()
         return deleted
 
-    @command((Key(Array, 0), Int, Int), (Int, Int))
+    @command((Key(Array), ArrayIndex, ArrayIndex), (ArrayIndex, ArrayIndex))
     def ardelrange(self, key: CommandItem, *args: int) -> int:
         if not key:
             return 0
@@ -114,7 +136,7 @@ class ArrayCommandsMixin(CommandsMixinBase):
             key.updated()
         return len(to_delete)
 
-    @command((Key(Array, 0), Int))
+    @command((Key(Array), ArrayCursor))
     def arseek(self, key: CommandItem, index: int) -> int:
         if not key:
             return 0
@@ -125,14 +147,14 @@ class ArrayCommandsMixin(CommandsMixinBase):
 
     # ── read commands ────────────────────────────────────────────────────────
 
-    @command((Key(Array, None), Int))
+    @command((Key(Array), ArrayIndex))
     def arget(self, key: CommandItem, index: int) -> bytes | None:
         if not key:
             return None
         arr: Array = key.value
         return arr.get(index)
 
-    @command((Key(Array), Int, Int))
+    @command((Key(Array), ArrayIndex, ArrayIndex))
     def argetrange(self, key: CommandItem, start: int, end: int) -> list[bytes | None]:
         if start <= end:
             indices = list(range(start, end + 1))
@@ -143,17 +165,17 @@ class ArrayCommandsMixin(CommandsMixinBase):
         arr: Array = key.value
         return [arr.get(i) for i in indices]
 
-    @command((Key(Array), Int), (Int,))
+    @command((Key(Array), ArrayIndex), (ArrayIndex,))
     def armget(self, key: CommandItem, first_idx: int, *more_idx: int) -> list[bytes | None]:
         arr: Array = key.value
         return [arr.get(idx) for idx in [first_idx] + list(more_idx)]
 
     @command((Key(Array, 0),))
-    def arlen(self, key: CommandItem) -> int:
+    def arlen(self, key: CommandItem) -> int | bytes:
         if not key:
             return 0
         arr: Array = key.value
-        return arr.length()
+        return self._index_reply(arr.length())
 
     @command((Key(Array, 0),))
     def arcount(self, key: CommandItem) -> int:
@@ -163,11 +185,12 @@ class ArrayCommandsMixin(CommandsMixinBase):
         return arr.count()
 
     @command((Key(Array, 0),))
-    def arnext(self, key: CommandItem) -> int:
+    def arnext(self, key: CommandItem) -> int | bytes | None:
         if not key:
             return 0
         arr: Array = key.value
-        return arr._cursor
+        # Past the last index there is nowhere left to insert
+        return self._index_reply(arr._cursor) if arr._cursor <= MAX_ARRAY_INDEX else None
 
     @command((Key(Array, []), Int), (bytes,))
     def arlastitems(self, key: CommandItem, count: int, *args: bytes) -> list[bytes]:
@@ -180,17 +203,11 @@ class ArrayCommandsMixin(CommandsMixinBase):
             items = list(reversed(items))
         return items
 
-    @command((Key(Array, []), bytes, bytes), (bytes,))
-    def arscan(self, key: CommandItem, start_b: bytes, end_b: bytes, *args: bytes) -> list[Any]:
+    @command((Key(Array), ArrayIndex, ArrayIndex), (bytes,))
+    def arscan(self, key: CommandItem, start: int, end: int, *args: bytes) -> list[Any]:
         if not key:
             return []
         arr: Array = key.value
-        try:
-            start = int(start_b)
-            end = int(end_b)
-        except ValueError:
-            raise SimpleError(msgs.INVALID_INT_MSG)
-
         limit: int | None = None
         i = 0
         while i < len(args):
@@ -206,15 +223,15 @@ class ArrayCommandsMixin(CommandsMixinBase):
                 raise SimpleError(msgs.SYNTAX_ERROR_MSG)
 
         pairs = arr.scan_range(start, end, limit)
-        return [[idx, val] for idx, val in pairs]
+        return [[self._index_reply(idx), val] for idx, val in pairs]
 
-    @command((Key(Array, []), bytes, bytes), (bytes,))
+    @command((Key(Array), bytes, bytes), (bytes,))
     def argrep(self, key: CommandItem, start_b: bytes, end_b: bytes, *args: bytes) -> list[Any]:
-        if not key:
-            return []
         arr: Array = key.value
         start = _parse_range_bound(start_b, arr)
         end = _parse_range_bound(end_b, arr)
+        if not key:
+            return []
 
         predicates: list[tuple[str, str]] = []
         use_and = False
@@ -261,22 +278,16 @@ class ArrayCommandsMixin(CommandsMixinBase):
         result: list[Any] = []
         for idx, val in matches:
             if withvalues:
-                result.append([idx, val])
+                result.append([self._index_reply(idx), val])
             else:
-                result.append(idx)
+                result.append(self._index_reply(idx))
         return result
 
-    @command((Key(Array, None), bytes, bytes, bytes), (bytes,))
-    def arop(self, key: CommandItem, start_b: bytes, end_b: bytes, op_b: bytes, *args: bytes) -> Any:
+    @command((Key(Array), ArrayIndex, ArrayIndex, bytes), (bytes,))
+    def arop(self, key: CommandItem, start: int, end: int, op_b: bytes, *args: bytes) -> Any:
         if not key:
             return None
         arr: Array = key.value
-        try:
-            start = int(start_b)
-            end = int(end_b)
-        except ValueError:
-            raise SimpleError(msgs.INVALID_INT_MSG)
-
         op = op_b.lower().decode()
         operand: bytes | None = None
         if op == "match":
@@ -298,9 +309,9 @@ class ArrayCommandsMixin(CommandsMixinBase):
             b"count",
             arr.count(),
             b"len",
-            arr.length(),
+            self._index_reply(arr.length()),
             b"next-insert-index",
-            arr._cursor,
+            self._index_reply(arr._cursor) if arr._cursor <= MAX_ARRAY_INDEX else 0,
             b"slices",
             1,
             b"directory-size",

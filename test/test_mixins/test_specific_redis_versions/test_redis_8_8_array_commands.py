@@ -1,9 +1,12 @@
 """Tests for Redis Array commands (AR*)."""
 
+from typing import Any
+
 import pytest
 
 from fakeredis._typing import ClientType
 from test import testtools
+from test.testtools import RESPONSE_ERRORS, raw_command, resp_conversion
 
 pytestmark = [
     pytest.mark.supported_server_versions(min_redis_ver="8.8"),
@@ -44,6 +47,65 @@ def test_arget_missing_key(r: ClientType):
 def test_arget_missing_index(r: ClientType):
     r.arset("arr", 0, "x")
     assert r.arget("arr", 5) is None
+
+
+@pytest.mark.parametrize("index", ["-1", "x", "", "1 ", "1.0", str(2**64 - 1), str(2**64)])
+def test_invalid_index(r: ClientType, index: str):
+    r.arset("arr", 0, "a", "b")
+    for key in ("arr", "nokey"):
+        for command in (
+            ("ARSET", key, index, "v"),
+            ("ARMSET", key, 0, "v", index, "v"),
+            ("ARGET", key, index),
+            ("ARMGET", key, 0, index),
+            ("ARDEL", key, 0, index),
+            ("ARDELRANGE", key, 0, index),
+            ("ARGETRANGE", key, 0, index),
+            ("ARSCAN", key, index, 1),
+            ("ARGREP", key, index, "+", "MATCH", "a"),
+            ("AROP", key, 0, index, "SUM"),
+        ):
+            with pytest.raises(RESPONSE_ERRORS, match="invalid array index"):
+                raw_command(r, *command)
+    assert r.armget("arr", 0, 1) == [b"a", b"b"]
+    assert r.exists("nokey") == 0
+
+
+def test_index_forms(r: ClientType):
+    r.arset("arr", 0, "a", "b")
+    for index in ("1", "+1", "01", " 1"):
+        assert raw_command(r, "ARGET", "arr", index) == b"b"
+
+
+def _index(value: Any) -> int:
+    """An index in a reply: RESP2 has no integers above 2**63 - 1, so those come as strings."""
+    return int(value)
+
+
+def test_largest_index(r: ClientType):
+    last = 2**64 - 2
+    assert r.arset("arr", last, "z") == 1
+    assert r.arget("arr", last) == b"z"
+    assert _index(r.arlen("arr")) == last + 1
+    assert [_index(index) for index, _ in r.arscan("arr", 0, last)] == [last]
+    assert [_index(index) for index in raw_command(r, "ARGREP", "arr", "-", "+", "MATCH", "z")] == [last]
+    big = resp_conversion(r, last + 1, str(last + 1).encode())
+    assert raw_command(r, "ARLEN", "arr") == big
+    with pytest.raises(RESPONSE_ERRORS, match="array index overflow"):
+        r.arset("arr", last, "y", "x")
+    assert r.arget("arr", last) == b"z"
+
+
+def test_insert_past_the_largest_index(r: ClientType):
+    last = 2**64 - 2
+    r.arset("arr", 0, "a")
+    assert r.arseek("arr", last) == 1
+    with pytest.raises(RESPONSE_ERRORS, match="insert index overflow"):
+        r.arinsert("arr", "y", "z")
+    assert _index(r.arinsert("arr", "z")) == last
+    assert r.arnext("arr") is None
+    with pytest.raises(RESPONSE_ERRORS, match="insert index overflow"):
+        r.arinsert("arr", "z")
 
 
 # ── ARMSET / ARMGET ────────────────────────────────────────────────────────────

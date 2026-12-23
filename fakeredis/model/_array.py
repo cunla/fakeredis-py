@@ -4,6 +4,9 @@ import re
 
 from fakeredis.model._base_type import BaseModel
 
+# Redis keeps 2**64 - 1 as a marker, so the largest index is one less
+MAX_ARRAY_INDEX = 2**64 - 2
+
 
 class Array(BaseModel):
     _model_type = b"array"
