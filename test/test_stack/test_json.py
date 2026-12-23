@@ -63,7 +63,7 @@ def test_json_set_new_key_must_be_at_root(r: ClientType, real_server_details: Se
     assert r.exists("new") == 0
 
 
-@pytest.mark.unsupported_server_types("dragonfly")
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
 def test_json_set_new_key_not_at_root_xx(r: ClientType):
     assert raw_command(r, "JSON.SET", "new", "$.a", "1", "XX") is None
     assert r.exists("new") == 0

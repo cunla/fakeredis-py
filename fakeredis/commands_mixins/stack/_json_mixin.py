@@ -468,7 +468,7 @@ class JSONCommandsMixin(CommandsMixinBase):
         if xx and nx:
             raise helpers.SimpleError(msgs.SYNTAX_ERROR_MSG)
         if key.value is None and not _path_is_root(path):
-            if xx and self.server_type != "dragonfly":
+            if xx and self.server_type not in ("dragonfly", "kividb"):
                 return None
             raise _new_object_not_at_root(self.server_type)
         old_value = old_value_list[0].value if len(old_value_list) > 0 else None
