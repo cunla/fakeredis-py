@@ -13,6 +13,8 @@ pytestmark = [
     testtools.run_test_if_redispy_ver("gte", "8.0"),
     pytest.mark.unsupported_server_types("valkey"),
 ]
+# KiviDB has the array commands too, but differs in the details: errors, limits and number formatting among them
+redis_only = pytest.mark.unsupported_server_types("valkey", "kividb")
 try:
     from redis.commands.core import ArrayAggregateOperations, ArrayPredicateType
 except ImportError:
@@ -50,6 +52,7 @@ def test_arget_missing_index(r: ClientType):
 
 
 @pytest.mark.parametrize("index", ["-1", "x", "", "1 ", "1.0", str(2**64 - 1), str(2**64)])
+@redis_only
 def test_invalid_index(r: ClientType, index: str):
     r.arset("arr", 0, "a", "b")
     for key in ("arr", "nokey"):
@@ -71,6 +74,7 @@ def test_invalid_index(r: ClientType, index: str):
     assert r.exists("nokey") == 0
 
 
+@redis_only
 def test_index_forms(r: ClientType):
     r.arset("arr", 0, "a", "b")
     for index in ("1", "+1", "01", " 1"):
@@ -82,6 +86,7 @@ def _index(value: Any) -> int:
     return int(value)
 
 
+@redis_only
 def test_largest_index(r: ClientType):
     last = 2**64 - 2
     assert r.arset("arr", last, "z") == 1
@@ -96,6 +101,7 @@ def test_largest_index(r: ClientType):
     assert r.arget("arr", last) == b"z"
 
 
+@redis_only
 def test_insert_past_the_largest_index(r: ClientType):
     last = 2**64 - 2
     r.arset("arr", 0, "a")
@@ -267,6 +273,7 @@ def test_arring_cursor_wraps(r: ClientType):
     assert r.argetrange("ring", 0, 2) == [b"d", b"e", b"c"]
 
 
+@redis_only
 def test_arring_size_is_checked(r: ClientType):
     for size, error in ((0, "size must be positive"), (-1, "size must be positive"), ("x", "invalid size")):
         with pytest.raises(RESPONSE_ERRORS, match=error):
@@ -346,6 +353,7 @@ def test_arlastitems_count_not_positive(r: ClientType):
     assert r.arlastitems("log", -1) == []
 
 
+@redis_only
 def test_arlastitems_follows_positions(r: ClientType):
     r.arinsert("arr", "a", "b", "c")
     r.ardel("arr", 1)
@@ -363,6 +371,7 @@ def _sparse_arrays(r: ClientType) -> None:
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="8.8", max_redis_ver="8.11")
+@redis_only
 def test_arlastitems_reads_as_many_indexes_as_there_are_elements(r: ClientType):
     _sparse_arrays(r)
     assert r.arlastitems("arr", 5) == [b"x", b"y"]
@@ -382,6 +391,7 @@ def test_arlastitems_without_inserts_reads_from_the_end(r: ClientType):
     assert r.arlastitems("arr", 2) == [b"b", b"c"]
 
 
+@redis_only
 def test_arlastitems_arguments_are_checked(r: ClientType):
     for key in ("arr", "nokey"):
         r.arset("arr", 0, "a")
@@ -431,6 +441,7 @@ def test_arinfo_slices(r: ClientType):
     assert float(info["avg-sparse-size"]) == 4.0
 
 
+@redis_only
 def test_arinfo_arguments_are_checked(r: ClientType):
     r.arset("arr", 0, "a")
     for key in ("arr", "nokey"):
@@ -498,6 +509,7 @@ def test_argrep_missing_key(r: ClientType):
     assert r.argrep("nokey", 0, 10, [(ArrayPredicateType.MATCH, "x")]) == []
 
 
+@redis_only
 def test_scan_and_grep_arguments_are_checked(r: ClientType):
     r.arset("arr", 0, "a", "b")
     for key in ("arr", "nokey"):
@@ -533,6 +545,7 @@ def test_argrep_glob_syntax(r: ClientType, pattern: str, expected: list[int]):
     assert raw_command(r, "ARGREP", "arr", "-", "+", "GLOB", pattern) == expected
 
 
+@redis_only
 def test_argrep_nocase_is_for_ascii(r: ClientType):
     r.arset("arr", 0, "É", "é", "AB", "ab")
     for kind in ("EXACT", "MATCH", "GLOB", "RE"):
@@ -540,6 +553,7 @@ def test_argrep_nocase_is_for_ascii(r: ClientType):
         assert raw_command(r, "ARGREP", "arr", "-", "+", kind, "aB", "NOCASE") == [2, 3]
 
 
+@redis_only
 def test_argrep_regex_dot_matches_a_newline(r: ClientType):
     r.arset("arr", 0, "a\nb", "a-b", "ab")
     assert raw_command(r, "ARGREP", "arr", "-", "+", "RE", "a.b") == [0, 1]
@@ -559,6 +573,7 @@ def test_argrep_regex_dot_matches_a_newline(r: ClientType):
         ("a{3,1}", "invalid regular expression: Invalid contents of {}"),
     ],
 )
+@redis_only
 def test_argrep_invalid_regex(r: ClientType, pattern: str, error: str):
     r.arset("arr", 0, "a")
     for key in ("arr", "nokey"):
@@ -614,6 +629,7 @@ def test_arop_match(r: ClientType):
         (("x", "inf"), None, None, None),
     ],
 )
+@redis_only
 def test_arop_bitwise(r: ClientType, values: tuple[Any, ...], and_: Any, or_: Any, xor: Any):
     r.arset("arr", 0, *values)
     assert raw_command(r, "AROP", "arr", 0, 9, "AND") == and_
@@ -636,6 +652,7 @@ def test_arop_bitwise(r: ClientType, values: tuple[Any, ...], and_: Any, or_: An
         (("x", " 1", "1 ", "1_0"), None, None, None),
     ],
 )
+@redis_only
 def test_arop_arithmetic(r: ClientType, values: tuple[str, ...], sum_: Any, min_: Any, max_: Any):
     r.arset("arr", 0, *values)
     assert raw_command(r, "AROP", "arr", 0, 9, "SUM") == sum_
@@ -643,6 +660,7 @@ def test_arop_arithmetic(r: ClientType, values: tuple[str, ...], sum_: Any, min_
     assert raw_command(r, "AROP", "arr", 0, 9, "MAX") == max_
 
 
+@redis_only
 def test_arop_missing_key(r: ClientType):
     for operation in ("SUM", "MIN", "MAX", "AND", "OR", "XOR"):
         assert raw_command(r, "AROP", "nokey", 0, 5, operation) is None
@@ -650,6 +668,7 @@ def test_arop_missing_key(r: ClientType):
     assert raw_command(r, "AROP", "nokey", 0, 5, "MATCH", "x") == 0
 
 
+@redis_only
 def test_arop_arguments_are_checked(r: ClientType):
     r.arset("arr", 0, 1)
     for key in ("arr", "nokey"):
