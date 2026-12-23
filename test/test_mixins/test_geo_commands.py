@@ -7,7 +7,7 @@ import valkey
 from fakeredis._typing import ClientType
 from test import testtools
 from test.conftest import ServerDetails
-from test.testtools import resp_conversion
+from test.testtools import RESPONSE_ERRORS, raw_command, resp_conversion
 
 PALERMO_HASH = 3479099956230698
 
@@ -137,6 +137,18 @@ def test_georadiusbymember(r: ClientType, member: str, radius: float, extra: dic
     assert r.georadiusbymember("barcelona", member, radius, **extra) == expected
     assert r.georadiusbymember("barcelona", member, radius, **extra, store_dist="extract") == len(expected)
     assert r.zcard("extract") == len(expected)
+
+
+@pytest.mark.parametrize("option", ["WITHDIST", "WITHHASH", "WITHCOORD"])
+@pytest.mark.parametrize("store", ["STORE", "STOREDIST"])
+def test_georadius_store_is_not_compatible_with_with_options(r: ClientType, option: str, store: str):
+    r.geoadd("places", geo_values("place1", "place2"))
+    error = "is not compatible with WITHDIST, WITHHASH and WITHCOORD"
+    with pytest.raises(RESPONSE_ERRORS, match=error):
+        raw_command(r, "GEORADIUS", "places", 2.191, 41.433, 3000, "m", store, "dst", option)
+    with pytest.raises(RESPONSE_ERRORS, match=error):
+        raw_command(r, "GEORADIUSBYMEMBER", "places", "place1", 3000, "m", option, store, "dst")
+    assert r.exists("dst") == 0
 
 
 @pytest.mark.unsupported_server_types("dragonfly")
