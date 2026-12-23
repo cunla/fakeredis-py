@@ -1,11 +1,35 @@
 from __future__ import annotations
 
+import functools
+import operator
 import re
+from decimal import Decimal
+from typing import Callable
 
 from fakeredis.model._base_type import BaseModel
 
 # Redis keeps 2**64 - 1 as a marker, so the largest index is one less
 MAX_ARRAY_INDEX = 2**64 - 2
+
+_BITWISE_OPERATIONS: dict[str, Callable[[int, int], int]] = {
+    "and": operator.and_,
+    "or": operator.or_,
+    "xor": operator.xor,
+}
+_DECIMAL_NUMBER = re.compile(rb"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)(e[+-]?[0-9]+)?|[+-]?inf(inity)?", re.IGNORECASE)
+_HEX_INTEGER = re.compile(rb"[+-]?0x[0-9a-f]+", re.IGNORECASE)
+
+
+def _parse_number(value: bytes) -> Decimal | None:
+    """The number `value` spells out, or None. Redis reads a C `long double`, which is more precise than a float."""
+    if _HEX_INTEGER.fullmatch(value):
+        return Decimal(int(value, 16))
+    if not _DECIMAL_NUMBER.fullmatch(value):
+        return None
+    number = Decimal(value.decode())
+    if number.is_finite() and number and number.adjusted() > 4932:  # Overflows a long double
+        return None
+    return number
 
 
 class Array(BaseModel):
@@ -134,20 +158,11 @@ class Array(BaseModel):
         if not values:
             return None
 
-        if operation in ("and", "or", "xor"):
-            result = 0
-            for v in values:
-                try:
-                    n = int(float(v))
-                except (ValueError, OverflowError):
-                    n = 0
-                if operation == "and":
-                    result = result & n if result != 0 or values.index(v) > 0 else n
-                elif operation == "or":
-                    result |= n
-                elif operation == "xor":
-                    result ^= n
-            return result
+        if operation in _BITWISE_OPERATIONS:
+            # Fractions are cut off, and what does not fit a 64-bit integer is ignored
+            numbers = [n for n in map(_parse_number, values) if n is not None and abs(n) <= 2**63]
+            integers = [n for n in map(int, numbers) if -(2**63) <= n < 2**63]
+            return functools.reduce(_BITWISE_OPERATIONS[operation], integers) if integers else None
 
         # SUM, MIN, MAX
         nums = []

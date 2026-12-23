@@ -411,6 +411,25 @@ def test_arop_match(r: ClientType):
     assert r.arop("arr", 0, 2, ArrayAggregateOperations.MATCH, "foo") == 2
 
 
+@pytest.mark.parametrize(
+    "values,and_,or_,xor",
+    [
+        ((1, 2, 1), 0, 3, 2),
+        ((7, 3), 3, 7, 4),
+        ((0, 5), 0, 5, 5),
+        (("9007199254740993", "9007199254740993"), 9007199254740993, 9007199254740993, 0),
+        (("1.9", "-1.9"), 1, -1, -2),
+        (("x", "6", "inf", "nan", "1e19"), 6, 6, 6),
+        (("x", "inf"), None, None, None),
+    ],
+)
+def test_arop_bitwise(r: ClientType, values: tuple[Any, ...], and_: Any, or_: Any, xor: Any):
+    r.arset("arr", 0, *values)
+    assert raw_command(r, "AROP", "arr", 0, 9, "AND") == and_
+    assert raw_command(r, "AROP", "arr", 0, 9, "OR") == or_
+    assert raw_command(r, "AROP", "arr", 0, 9, "XOR") == xor
+
+
 def test_arop_missing_key(r: ClientType):
     assert r.arop("nokey", 0, 5, ArrayAggregateOperations.SUM) is None
 

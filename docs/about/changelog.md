@@ -24,6 +24,7 @@ toc_depth: 2
 - fix: array commands (`AR*`) refuse negative and malformed indexes with `invalid array index`, even on a missing key, and accept every index up to 2^64-2
 - fix: `ARGETRANGE` refuses ranges longer than 1,000,000 items
 - fix: `ARSCAN` and `ARGREP` refuse a `LIMIT` that is not positive, and check their options on a missing key too
+- fix: `AROP ... AND` of three or more values no longer restarts from a later one, and `AND`/`OR`/`XOR` ignore values that are not numbers and keep large integers exact
 
 ## v2.42.0 - 2026-12-21
 
