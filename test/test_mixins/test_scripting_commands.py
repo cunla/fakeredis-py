@@ -743,6 +743,13 @@ def test_eval_cjson_array(r: ClientType) -> None:
     assert val == 1
 
 
+def test_eval_cjson_empty_table_is_an_object(r: ClientType) -> None:
+    assert r.eval("return cjson.encode({})", 0) == b"{}"
+    assert r.eval("return cjson.encode({a={}})", 0) == b'{"a":{}}'
+    assert r.eval("return cjson.encode({{}})", 0) == b"[{}]"
+    assert r.eval("return cjson.encode(cjson.decode('[]'))", 0) == b"{}"
+
+
 def test_eval_cjson_dict_array(r: ClientType) -> None:
     # lua tables allow a combination of array and dict, cjson should treat this as dict with int keys
     lua = """

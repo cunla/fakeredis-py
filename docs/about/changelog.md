@@ -18,6 +18,7 @@ toc_depth: 2
 - fix: `CLIENT LIST TYPE` lists the clients of that type instead of raising `IndexError`, and invalid types and IDs get the error Redis answers
 - fix: `HSET`, `MSET` and other commands with an incomplete field-value pair fail with `wrong number of arguments for 'hset' command`, instead of `Wrong number of args calling Redis command from script`
 - fix: `GEORADIUS` and `GEORADIUSBYMEMBER` refuse `STORE`/`STOREDIST` along with `WITHDIST`, `WITHHASH` or `WITHCOORD`
+- fix: in Lua scripts, `cjson.encode({})` is `{}` instead of `[]`
 
 ## v2.42.0 - 2026-12-21
 
