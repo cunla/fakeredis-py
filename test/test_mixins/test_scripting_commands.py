@@ -180,7 +180,7 @@ def test_eval_missing_global_error_location(r: ClientType, real_server_details: 
 
 
 def test_eval_missing_global_can_be_caught(r: ClientType):
-    assert not r.eval("local ok = pcall(function() return foo end); return ok", 0)
+    assert r.eval("local ok = pcall(function() return foo end); return ok and 1 or 0", 0) == 0
     assert r.eval("return rawget(_G, 'foo')", 0) is None
     assert r.eval("return redis.nosuch", 0) is None  # only globals are checked
 
@@ -954,3 +954,35 @@ def test_eval_global_variable_does_not_break_later_scripts(r: ClientType):
     assert isinstance(ctx.value, (redis.ResponseError, valkey.ResponseError))
     assert r.eval("return redis.call('set', KEYS[1], ARGV[1])", 1, "foo", "bar") == b"OK"
     assert r.get("foo") == b"bar"
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+def test_eval_ro(r: ClientType):
+    r.set("foo", "bar")
+    script = "return redis.call('GET', KEYS[1])"
+    assert raw_command(r, "EVAL_RO", script, 1, "foo") == b"bar"
+    assert raw_command(r, "EVALSHA_RO", hashlib.sha1(script.encode()).hexdigest(), 1, "foo") == b"bar"
+    with pytest.raises(RESPONSE_ERRORS, match="No matching script"):
+        raw_command(r, "EVALSHA_RO", "0" * 40, 0)
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+def test_eval_ro_refuses_writes(r: ClientType):
+    r.set("foo", "bar")
+    script = "return redis.call('SET', KEYS[1], 'x')"
+    sha1 = r.script_load(script)
+    for command in (("EVAL_RO", script), ("EVALSHA_RO", sha1)):
+        with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
+            raw_command(r, *command, 1, "foo")
+    with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
+        raw_command(r, "EVAL_RO", "return redis.pcall('DEL', KEYS[1])", 1, "foo")
+    assert r.get("foo") == b"bar"
+    r.eval(script, 1, "foo")  # EVAL may still write afterwards
+    assert r.get("foo") == b"x"
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_eval_ro_refuses_publish(r: ClientType):
+    with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
+        raw_command(r, "EVAL_RO", "return redis.call('PUBLISH', 'channel', 'message')", 0)
