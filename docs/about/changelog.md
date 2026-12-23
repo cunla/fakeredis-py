@@ -10,6 +10,15 @@ toc_depth: 2
 
 ## v2.42.1
 
+### 🚀 Features
+
+- feat: `TOUCH`, `WAIT` and `BITFIELD_RO` commands. `WAIT` answers 0 at once, since there are never any replicas
+- feat: `OBJECT ENCODING` and `MEMORY USAGE` commands. The encoding is worked out from the value as it is now, and the
+  memory usage is an estimate
+- feat: `CONFIG GET` command, which reports the defaults of the server type and version, and what `CONFIG SET` changed
+- feat: `EVAL_RO` and `EVALSHA_RO` commands
+- feat: Lua scripts and functions can use the `bit`, `cmsgpack` and `struct` libraries, and scripts `redis.sha1hex`
+
 ### 🐛 Bug Fixes
 
 - fix: `SINTERCARD` returns 0 when any key is missing, instead of `WRONGTYPE` when the missing key is the first one

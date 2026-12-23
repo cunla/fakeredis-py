@@ -41,7 +41,7 @@ It covers what each one supports first, and [how fast each one is](#performance)
 
 ## Command coverage
 
-Of the 395 core commands Redis documents (cluster commands aside), fakeredis implements **312**. It also implements
+Of the 398 core commands Redis documents (cluster commands aside), fakeredis implements **325**. It also implements
 all 93 commands of the JSON, time series and probabilistic modules. The
 [supported commands](supported-commands/index.md) pages list them group by group.
 
@@ -52,8 +52,8 @@ JSON commands or any of the other module commands. It describes itself as experi
 What that means in practice:
 
 - fakeredis implements every command in most groups, including the JSON, time series and probabilistic modules.
-  The scripting commands it lacks are the read-only `EVAL_RO` / `EVALSHA_RO` variants and `SCRIPT DEBUG` / `KILL`;
-  `EVAL`, `EVALSHA`, the `SCRIPT` commands, and the `FUNCTION` and `FCALL` family are there. Most of the server
+  The scripting commands it lacks are `SCRIPT DEBUG` / `KILL`; `EVAL`, `EVALSHA`, their read-only `_RO` variants, the
+  `SCRIPT` commands, and the `FUNCTION` and `FCALL` family are there. Most of the server
   group it lacks is administration of a real server (replication, cluster, memory, latency and module management).
 - burner-redis covers streams and lists well, which is what its authors' task queue needs, and the basics of the
   other types. Everyday commands outside that set are missing: `INCR`, `APPEND`, `MSET`, `RENAME`, `TYPE`, `HKEYS`,
