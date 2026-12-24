@@ -1006,6 +1006,18 @@ def test_copy_to_db_0(r: ClientType):
     r.select(2)
 
 
+def test_wait_without_replicas(r: ClientType):
+    assert r.wait(0, 0) == 0
+    assert r.wait(1, 10) == 0
+
+
+@pytest.mark.unsupported_server_types("kividb")
+def test_wait_arguments_are_checked(r: ClientType):
+    for args in (("x", 0), (1, "x"), (1, -1)):
+        with pytest.raises(RESPONSE_ERRORS, match="not an integer or out of range|timeout is negative"):
+            raw_command(r, "WAIT", *args)
+
+
 def test_touch(r: ClientType):
     r.mset({"a": 1, "b": 2})
     assert r.touch("a", "b", "a", "nokey") == 3
