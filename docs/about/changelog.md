@@ -12,9 +12,12 @@ toc_depth: 2
 
 ### 🚀 Features
 
-- feat: Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
-- feat: `WAIT` command. It answers 0 at once, since there are never any replicas
-- feat: `TOUCH` command
+- feat(generic): implement `TOUCH` and `WAIT`. `WAIT` answers 0 at once, since there are never any replicas
+- feat(server): implement `CONFIG GET`. `CONFIG GET` reports the defaults of the server type and version, and what
+  `CONFIG SET` changed
+- feat(bitmap): implement `BITFIELD_RO`
+- feat(scripting): implement `EVAL_RO`
+- feat(scripting): Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
 
 ### 🐛 Bug Fixes
 

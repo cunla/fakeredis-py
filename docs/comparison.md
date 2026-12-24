@@ -52,8 +52,8 @@ JSON commands or any of the other module commands. It describes itself as experi
 What that means in practice:
 
 - fakeredis implements every command in most groups, including the JSON, time series and probabilistic modules.
-  The scripting commands it lacks are the read-only `EVAL_RO` / `EVALSHA_RO` variants and `SCRIPT DEBUG` / `KILL`;
-  `EVAL`, `EVALSHA`, the `SCRIPT` commands, and the `FUNCTION` and `FCALL` family are there. Most of the server
+  The scripting commands it lacks are the read-only `EVALSHA_RO` variant and `SCRIPT DEBUG` / `KILL`;
+  `EVAL`, `EVAL_RO`, `EVALSHA`, the `SCRIPT` commands, and the `FUNCTION` and `FCALL` family are there. Most of the server
   group it lacks is administration of a real server (replication, cluster, memory, latency and module management).
 - burner-redis covers streams and lists well, which is what its authors' task queue needs, and the basics of the
   other types. Everyday commands outside that set are missing: `INCR`, `APPEND`, `MSET`, `RENAME`, `TYPE`, `HKEYS`,

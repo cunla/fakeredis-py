@@ -1,4 +1,4 @@
-# Redis `bitmap` commands (6/6 implemented)
+# Redis `bitmap` commands (7/7 implemented)
 
 ## [BITCOUNT](https://redis.io/commands/bitcount/)
 
@@ -7,6 +7,10 @@ Counts the number of set bits (population counting) in a string.
 ## [BITFIELD](https://redis.io/commands/bitfield/)
 
 Performs arbitrary bitfield integer operations on strings.
+
+## [BITFIELD_RO](https://redis.io/commands/bitfield_ro/)
+
+Performs arbitrary read-only bitfield integer operations on strings.
 
 ## [BITOP](https://redis.io/commands/bitop/)
 
