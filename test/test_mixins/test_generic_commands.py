@@ -1004,3 +1004,11 @@ def test_copy_to_db_0(r: ClientType):
     r.select(0)
     assert r.get("bar") == b"0"
     r.select(2)
+
+
+def test_touch(r: ClientType):
+    r.mset({"a": 1, "b": 2})
+    assert r.touch("a", "b", "a", "nokey") == 3
+    assert r.touch("nokey") == 0
+    with pytest.raises(RESPONSE_ERRORS, match="wrong number of arguments for 'touch' command"):
+        raw_command(r, "TOUCH")
