@@ -1,8 +1,12 @@
-# Redis `scripting` commands (19/23 implemented)
+# Redis `scripting` commands (20/23 implemented)
 
 ## [EVAL](https://redis.io/commands/eval/)
 
 Executes a server-side Lua script.
+
+## [EVAL_RO](https://redis.io/commands/eval_ro/)
+
+Executes a read-only server-side Lua script.
 
 ## [EVALSHA](https://redis.io/commands/evalsha/)
 
@@ -79,10 +83,6 @@ Loads a server-side Lua script to the script cache.
 
 ## Unsupported scripting commands 
 > To implement support for a command, see [here](../../../guides/implement-command/) 
-
-#### [EVAL_RO](https://redis.io/commands/eval_ro/) <small>(not implemented)</small>
-
-Executes a read-only server-side Lua script.
 
 #### [EVALSHA_RO](https://redis.io/commands/evalsha_ro/) <small>(not implemented)</small>
 

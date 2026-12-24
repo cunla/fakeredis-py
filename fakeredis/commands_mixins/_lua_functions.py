@@ -24,6 +24,7 @@ from typing import Any, Callable
 from fakeredis import _msgs as msgs
 from fakeredis._helpers import SimpleError
 from fakeredis._typing import ServerType, VersionType
+from fakeredis.commands_mixins._lua_libraries import LuaLibraryError, lua_libraries, to_lua_string
 
 # The flags a function can declare, in the order FUNCTION LIST reports them.
 FUNCTION_FLAGS = (b"no-writes", b"allow-oom", b"allow-stale", b"no-cluster", b"allow-cross-slot-keys")
@@ -247,6 +248,9 @@ end
 
 local load_globals = {redis = view(load_api, true)}
 local run_globals = {redis = view(run_api, false), cjson = view(py.cjson, false)}
+for name, library in pairs(py.libraries) do
+  run_globals[name] = view(library, false)
+end
 for _, name in ipairs(allowed_globals) do
   run_globals[name] = _G[name]
 end
@@ -386,10 +390,8 @@ def _check_function_names_free(libraries: Iterable[FunctionLibrary], others: Ite
 def _sha1hex(*args: Any) -> bytes:
     if len(args) != 1:
         raise SimpleError(msgs.LUA_SHA1HEX_ARGS_MSG)
-    value = args[0]
-    if not isinstance(value, bytes):
-        value = f"{value:.17g}".encode() if isinstance(value, (int, float)) else str(value).encode()
-    return hashlib.sha1(value).hexdigest().encode()
+    # What is not a string or a number counts as an empty string
+    return hashlib.sha1(to_lua_string(args[0]) or b"").hexdigest().encode()
 
 
 class FunctionsEngine:
@@ -435,6 +437,7 @@ class FunctionsEngine:
                 b"version": f"{major}.{minor}.{patch}".encode(),
                 b"version_num": (major << 16) | (minor << 8) | patch,
                 b"cjson": cjson,
+                b"libraries": runtime.table_from(lua_libraries(lua_module, runtime, self._located)),
             }
         )
         allowed = runtime.table_from([name.encode() for name in _ALLOWED_GLOBALS])
@@ -452,6 +455,9 @@ class FunctionsEngine:
                 return func(*args)
             except FunctionError:
                 raise
+            except LuaLibraryError as error:
+                line = self._lua.current_line()
+                raise FunctionError(f"ERR user_function:{line}: {error.message}", line) from None
             except SimpleError as error:
                 raise FunctionError(error.value, self._lua.current_line()) from None
 
