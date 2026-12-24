@@ -12,6 +12,7 @@ from collections import OrderedDict, defaultdict
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
+from fakeredis._core._config import current_settings
 from fakeredis._core._database import Database
 from fakeredis._typing import ServerType, VersionType
 from fakeredis.model import AccessControlList, Hash
@@ -165,6 +166,10 @@ class FakeServer:
         self.scan_cursors: OrderedDict[tuple[Any, int], tuple[list[Any], int]] = OrderedDict()
 
     SCAN_CURSORS_LIMIT: ClassVar[int] = 1024
+
+    def config_settings(self) -> dict[bytes, bytes]:
+        """The settings of this server, as CONFIG GET reports them: the defaults and what was set over them."""
+        return current_settings(self.config, self.server_type, self.version)
 
     def info_server_fields(self) -> dict[str, Any]:
         """
