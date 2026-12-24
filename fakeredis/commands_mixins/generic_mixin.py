@@ -368,6 +368,11 @@ class GenericCommandsMixin(CommandsMixinBase):
         else:
             return out
 
+    @command(name="TOUCH", fixed=(Key(),), repeat=(Key(),))
+    def touch(self, *keys: CommandItem) -> int:
+        # Like EXISTS, it counts a key as often as it is given. There is no access time to update.
+        return sum(1 for key in keys if key)
+
     @command(name="TTL", fixed=(Key(),))
     def ttl(self, key: CommandItem) -> int:
         return self._ttl(key, 1.0)

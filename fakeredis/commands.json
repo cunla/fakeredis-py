@@ -3486,6 +3486,17 @@
     "key_specs": [],
     "subcommands": []
   },
+  "touch": {
+    "arity": -2,
+    "flags": ["readonly", "fast"],
+    "first_key": 1,
+    "last_key": 1,
+    "step": 1,
+    "acl_categories": ["@fast", "@keyspace", "@read"],
+    "tips": [],
+    "key_specs": [],
+    "subcommands": []
+  },
   "ts.add": {
     "arity": -4,
     "flags": ["write", "denyoom", "module"],

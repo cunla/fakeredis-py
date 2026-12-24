@@ -1016,3 +1016,11 @@ def test_wait_arguments_are_checked(r: ClientType):
     for args in (("x", 0), (1, "x"), (1, -1)):
         with pytest.raises(RESPONSE_ERRORS, match="not an integer or out of range|timeout is negative"):
             raw_command(r, "WAIT", *args)
+
+
+def test_touch(r: ClientType):
+    r.mset({"a": 1, "b": 2})
+    assert r.touch("a", "b", "a", "nokey") == 3
+    assert r.touch("nokey") == 0
+    with pytest.raises(RESPONSE_ERRORS, match="wrong number of arguments for 'touch' command"):
+        raw_command(r, "TOUCH")

@@ -1,4 +1,4 @@
-# Redis `generic` commands (25/31 implemented)
+# Redis `generic` commands (26/32 implemented)
 
 ## [COPY](https://redis.io/commands/copy/)
 
@@ -83,6 +83,10 @@ Sorts the elements in a list, a set, or a sorted set, optionally storing the res
 ## [SORT_RO](https://redis.io/commands/sort_ro/)
 
 Returns the sorted elements of a list, a set, or a sorted set.
+
+## [TOUCH](https://redis.io/commands/touch/)
+
+Returns the number of existing keys out of those specified after updating the time they were last accessed.
 
 ## [TTL](https://redis.io/commands/ttl/)
 
