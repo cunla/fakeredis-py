@@ -13,6 +13,8 @@ from fakeredis._helpers import OK, SimpleError, SimpleString, casematch, compile
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import BeforeAny, ExpiringMembersSet, Hash, ZSet
 
+_WAIT_TIMEOUT_MSG = "ERR timeout is not an integer or out of range"
+
 
 class SortFloat(Float):
     DECODE_ERROR = msgs.INVALID_SORT_FLOAT_MSG
@@ -366,6 +368,11 @@ class GenericCommandsMixin(CommandsMixinBase):
         else:
             return out
 
+    @command(name="TOUCH", fixed=(Key(),), repeat=(Key(),))
+    def touch(self, *keys: CommandItem) -> int:
+        # Like EXISTS, it counts a key as often as it is given. There is no access time to update.
+        return sum(1 for key in keys if key)
+
     @command(name="TTL", fixed=(Key(),))
     def ttl(self, key: CommandItem) -> int:
         return self._ttl(key, 1.0)
@@ -373,6 +380,20 @@ class GenericCommandsMixin(CommandsMixinBase):
     @command(name="TYPE", fixed=(Key(),))
     def type_cmd(self, key: CommandItem) -> SimpleString:
         return self._key_value_type(key)
+
+    @command(name="WAIT", fixed=(bytes, bytes))
+    def wait(self, numreplicas: bytes, timeout: bytes) -> int:
+        """There are never any replicas, so rather than wait for the timeout to pass this answers 0 at once."""
+        if self.server_type == "kividb":
+            return 0  # KiviDB does not look at the arguments
+        replicas = Int.decode(numreplicas)
+        if self.server_type == "dragonfly":
+            if replicas < 0 or Int.decode(timeout) < 0:
+                raise SimpleError(msgs.INVALID_INT_MSG)
+            return 0
+        if Int.decode(timeout, _WAIT_TIMEOUT_MSG) < 0:
+            raise SimpleError(msgs.TIMEOUT_NEGATIVE_MSG)
+        return 0
 
     # KiviDB has no UNLINK at all; DEL is the only way to remove a key there.
     @command(name="UNLINK", fixed=(Key(),), repeat=(Key(),), server_types=("redis", "valkey", "dragonfly"))
