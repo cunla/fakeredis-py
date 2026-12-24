@@ -3926,6 +3926,17 @@
     "key_specs": [],
     "subcommands": []
   },
+  "wait": {
+    "arity": 3,
+    "flags": ["blocking"],
+    "first_key": 0,
+    "last_key": 0,
+    "step": 0,
+    "acl_categories": ["@blocking", "@connection", "@slow"],
+    "tips": [],
+    "key_specs": [],
+    "subcommands": []
+  },
   "watch": {
     "arity": -2,
     "flags": ["noscript", "loading", "stale", "fast", "allow_busy"],
