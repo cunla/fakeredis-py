@@ -12,9 +12,13 @@ toc_depth: 2
 
 ### 🚀 Features
 
-- feat: `CONFIG GET` command, which reports the defaults of the server type and version, and what `CONFIG SET` changed
-- feat: `OBJECT ENCODING` command. The encoding is worked out from the value as it is now
-- feat: `MEMORY USAGE` command. The memory usage is an estimate
+- feat(generic): implement `OBJECT ENCODING`, `TOUCH` and `WAIT`. `WAIT` answers 0 at once, since there are never any replicas; the encoding is
+  worked out from the value as it is now
+- feat(server): implement `CONFIG GET` and `MEMORY USAGE`. `CONFIG GET` reports the defaults of the server type and version, and what
+  `CONFIG SET` changed; the memory usage is an estimate
+- feat(bitmap): implement `BITFIELD_RO`
+- feat(scripting): implement `EVAL_RO`
+- feat(scripting): Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
 
 ### 🐛 Bug Fixes
 

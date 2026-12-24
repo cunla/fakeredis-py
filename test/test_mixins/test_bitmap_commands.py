@@ -510,3 +510,17 @@ def test_bitpos_invalid_range_missing_key(r: ClientType):
         with pytest.raises(Exception, match="value is not an integer or out of range") as ctx:
             raw_command(r, "bitpos", *args)
         assert isinstance(ctx.value, (redis.ResponseError, valkey.ResponseError))
+
+
+def test_bitfield_ro(r: ClientType):
+    r.set("foo", "abc")
+    assert raw_command(r, "BITFIELD_RO", "foo", "GET", "u8", 0, "GET", "u8", "#1") == [97, 98]
+    assert raw_command(r, "BITFIELD_RO", "foo") == []
+    assert raw_command(r, "BITFIELD_RO", "nokey", "GET", "u8", 0) == [0]
+    assert r.exists("nokey") == 0
+    for args in (("SET", "u8", 0, 1), ("INCRBY", "u8", 0, 1), ("GET", "u8", 0, "SET", "u8", 0, 1)):
+        with pytest.raises((redis.ResponseError, valkey.ResponseError), match="only supports the GET subcommand"):
+            raw_command(r, "BITFIELD_RO", "foo", *args)
+    with pytest.raises((redis.ResponseError, valkey.ResponseError), match="syntax error"):
+        raw_command(r, "BITFIELD_RO", "foo", "GET", "u8")
+    assert r.get("foo") == b"abc"
