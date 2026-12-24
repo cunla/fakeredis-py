@@ -3497,6 +3497,17 @@
     "key_specs": [],
     "subcommands": []
   },
+  "touch": {
+    "arity": -2,
+    "flags": ["readonly", "fast"],
+    "first_key": 1,
+    "last_key": 1,
+    "step": 1,
+    "acl_categories": ["@fast", "@keyspace", "@read"],
+    "tips": [],
+    "key_specs": [],
+    "subcommands": []
+  },
   "ts.add": {
     "arity": -4,
     "flags": ["write", "denyoom", "module"],
@@ -3922,6 +3933,17 @@
     "last_key": 1,
     "step": 1,
     "acl_categories": [],
+    "tips": [],
+    "key_specs": [],
+    "subcommands": []
+  },
+  "wait": {
+    "arity": 3,
+    "flags": ["blocking"],
+    "first_key": 0,
+    "last_key": 0,
+    "step": 0,
+    "acl_categories": ["@blocking", "@connection", "@slow"],
     "tips": [],
     "key_specs": [],
     "subcommands": []

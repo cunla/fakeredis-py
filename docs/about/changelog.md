@@ -13,6 +13,8 @@ toc_depth: 2
 ### 🚀 Features
 
 - feat: `EVAL_RO` command
+- feat: `WAIT` command. It answers 0 at once, since there are never any replicas
+- feat: `TOUCH` command
 
 ### 🐛 Bug Fixes
 
