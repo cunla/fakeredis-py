@@ -13,6 +13,7 @@ toc_depth: 2
 ### 🚀 Features
 
 - feat: `BITFIELD_RO` command
+- feat: `TOUCH` command
 
 ### 🐛 Bug Fixes
 

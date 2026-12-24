@@ -45,7 +45,6 @@ IGNORE_COMMANDS = {
     "OBJECT FREQ",
     "OBJECT ENCODING",
     "MIGRATE",
-    "TOUCH",
 }
 
 THIS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)))
