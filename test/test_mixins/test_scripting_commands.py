@@ -180,7 +180,7 @@ def test_eval_missing_global_error_location(r: ClientType, real_server_details: 
 
 
 def test_eval_missing_global_can_be_caught(r: ClientType):
-    assert not r.eval("local ok = pcall(function() return foo end); return ok", 0)
+    assert r.eval("local ok = pcall(function() return foo end); return ok and 1 or 0", 0) == 0
     assert r.eval("return rawget(_G, 'foo')", 0) is None
     assert r.eval("return redis.nosuch", 0) is None  # only globals are checked
 

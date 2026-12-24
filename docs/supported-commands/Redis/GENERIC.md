@@ -1,4 +1,4 @@
-# Redis `generic` commands (24/31 implemented)
+# Redis `generic` commands (27/33 implemented)
 
 ## [COPY](https://redis.io/commands/copy/)
 
@@ -35,6 +35,10 @@ Returns all key names that match a pattern.
 ## [MOVE](https://redis.io/commands/move/)
 
 Moves a key to another database.
+
+## [OBJECT ENCODING](https://redis.io/commands/object-encoding/)
+
+Returns the internal encoding of a Redis object.
 
 ## [PERSIST](https://redis.io/commands/persist/)
 
@@ -84,6 +88,10 @@ Sorts the elements in a list, a set, or a sorted set, optionally storing the res
 
 Returns the sorted elements of a list, a set, or a sorted set.
 
+## [TOUCH](https://redis.io/commands/touch/)
+
+Returns the number of existing keys out of those specified after updating the time they were last accessed.
+
 ## [TTL](https://redis.io/commands/ttl/)
 
 Returns the expiration time in seconds of a key.
@@ -95,6 +103,10 @@ Determines the type of value stored at a key.
 ## [UNLINK](https://redis.io/commands/unlink/)
 
 Asynchronously deletes one or more keys.
+
+## [WAIT](https://redis.io/commands/wait/)
+
+Blocks until the asynchronous replication of all preceding write commands sent by the connection is completed.
 
 
 ## Unsupported generic commands 
@@ -119,10 +131,6 @@ Incrementally iterates the blessed keys of the current database that carry the g
 #### [BLESS SET](https://redis.io/commands/bless-set/) <small>(not implemented)</small>
 
 Adds protection flags to a key against memory pressure.
-
-#### [WAIT](https://redis.io/commands/wait/) <small>(not implemented)</small>
-
-Blocks until the asynchronous replication of all preceding write commands sent by the connection is completed.
 
 #### [WAITAOF](https://redis.io/commands/waitaof/) <small>(not implemented)</small>
 

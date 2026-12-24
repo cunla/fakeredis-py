@@ -38,15 +38,12 @@ IGNORE_COMMANDS = {
     "CLIENT HELP",
     "PFDEBUG",
     "PFSELFTEST",
-    "BITFIELD_RO",
     "OBJECT",
     "OBJECT HELP",
     "OBJECT IDLETIME",
     "OBJECT REFCOUNT",
     "OBJECT FREQ",
-    "OBJECT ENCODING",
     "MIGRATE",
-    "TOUCH",
 }
 
 THIS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)))
