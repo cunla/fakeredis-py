@@ -13,6 +13,8 @@ toc_depth: 2
 ### 🚀 Features
 
 - feat: Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
+- feat: `WAIT` command. It answers 0 at once, since there are never any replicas
+- feat: `TOUCH` command
 
 ### 🐛 Bug Fixes
 
