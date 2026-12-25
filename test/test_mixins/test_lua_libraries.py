@@ -1,4 +1,4 @@
-"""The `bit` and `cmsgpack` libraries of Lua scripts, and `redis.sha1hex`."""
+"""The `bit`, `cmsgpack` and `struct` libraries of Lua scripts, and `redis.sha1hex`."""
 
 from __future__ import annotations
 
@@ -90,6 +90,44 @@ def test_cmsgpack_unpack(r: ClientType):
 
 
 @pytest.mark.parametrize(
+    "values,expected",
+    [
+        ("struct.pack('>I2', 1), struct.pack('<I2', 1), struct.pack('b', -1)", [b"\0\1", b"\1\0", b"\xff"]),
+        ("struct.pack('>hHi', 1, 2, -2)", [b"\0\1\0\2\xff\xff\xff\xfe"]),
+        ("struct.pack('>l', 1), struct.pack('>I3', 66051)", [b"\0" * 7 + b"\1", b"\1\2\3"]),
+        ("struct.pack('>d', 1.5), struct.pack('>f', 1.5)", [b"\x3f\xf8" + b"\0" * 6, b"\x3f\xc0\0\0"]),
+        (
+            "struct.pack('s', 'abc'), struct.pack('c2', 'abc'), struct.pack('Bc0', 3, 'abc')",
+            [b"abc\0", b"ab", b"\3abc"],
+        ),
+        ("struct.pack('<!4bi', 1, 2), struct.pack('<b i', 1, 2)", [b"\1\0\0\0\2\0\0\0", b"\1\2\0\0\0"]),
+        ("struct.pack('B', 256), struct.pack('B', -1), struct.pack('<I4', 1.9)", [b"\0", b"\xff", b"\1\0\0\0"]),
+        ("struct.size('>I2'), struct.size('bi'), struct.size('!4bi'), struct.size('c5')", [2, 5, 8, 5]),
+    ],
+)
+def test_struct_pack(r: ClientType, values: str, expected: list[Any]):
+    assert _eval_list(r, values) == expected
+
+
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")  # Dragonfly returns the integers as strings
+@pytest.mark.parametrize(
+    "values,expected",
+    [
+        (r"struct.unpack('>I2I2', '\1\2\3\4')", [258, 772, 5]),
+        (r"struct.unpack('>I2', '\1\2\3\4', 3)", [772, 5]),
+        (r"struct.unpack('b', '\255')", [-1, 2]),
+        (r"struct.unpack('>i3', '\255\255\254')", [-2, 4]),
+        (r"struct.unpack('s', 'abc\0def')", [b"abc", 5]),
+        (r"struct.unpack('Bc0', '\3abcd')", [b"abc", 5]),
+        (r"struct.unpack('c2', 'abc')", [b"ab", 3]),
+        (r"tostring((struct.unpack('>d', struct.pack('>d', 1.5))))", [b"1.5"]),
+    ],
+)
+def test_struct_unpack(r: ClientType, values: str, expected: list[Any]):
+    assert _eval_list(r, values) == expected
+
+
+@pytest.mark.parametrize(
     "call,error",
     [
         ("bit.band()", r"bad argument #1 to 'band' \(number expected, got no value\)"),
@@ -98,6 +136,16 @@ def test_cmsgpack_unpack(r: ClientType):
         (r"cmsgpack.unpack('\146\1')", r"Missing bytes in input\."),
         (r"cmsgpack.unpack('\193')", r"Bad data format in input\."),
         ("cmsgpack.unpack_one('a', 5)", r"Start offset 5 greater than input length 1\."),
+        ("struct.pack('z', 1)", r"bad argument #1 to 'pack' \(invalid format option 'z'\)"),
+        ("struct.pack('I33', 1)", "integral size 33 is larger than limit of 32"),
+        ("struct.pack('I2')", r"bad argument #2 to 'pack' \(number expected, got nil\)"),
+        ("struct.pack('c5', 'abc')", r"bad argument #3 to 'pack' \(string too short\)"),
+        ("struct.pack('!3i', 1)", "alignment 3 is not a power of 2"),
+        ("struct.unpack('>I2', 'a')", r"bad argument #2 to 'unpack' \(data string too short\)"),
+        ("struct.unpack('>I2', 'ab', 0)", r"bad argument #3 to 'unpack' \(offset must be 1 or greater\)"),
+        ("struct.unpack('c0', 'abc')", "format 'c0' needs a previous size"),
+        ("struct.unpack('s', 'abc')", "unfinished string in data"),
+        ("struct.size('s')", r"bad argument #1 to 'size' \(option 's' has no fixed size\)"),
     ],
 )
 def test_library_errors(r: ClientType, real_server_details: ServerDetails, call: str, error: str):
@@ -112,12 +160,12 @@ def test_library_errors(r: ClientType, real_server_details: ServerDetails, call:
 @pytest.mark.unsupported_server_types("dragonfly", "kividb")
 def test_libraries_in_functions(r: ClientType):
     code = """#!lua name=libraries
-    redis.register_function('packed', function() return {cmsgpack.pack({1}), bit.bor(1, 2)} end)
+    redis.register_function('packed', function() return {cmsgpack.pack({1}), struct.pack('>I2', 1), bit.bor(1, 2)} end)
     redis.register_function('bad', function() return bit.band() end)
     """
     r.function_load(code, replace=True)
     try:
-        assert r.fcall("packed", 0) == [b"\x91\1", 3]
+        assert r.fcall("packed", 0) == [b"\x91\1", b"\0\1", 3]
         with pytest.raises(RESPONSE_ERRORS, match="user_function:3: bad argument #1 to 'band'"):
             r.fcall("bad", 0)
     finally:

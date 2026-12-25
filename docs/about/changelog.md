@@ -18,7 +18,7 @@ toc_depth: 2
   `CONFIG SET` changed; the memory usage is an estimate
 - feat(bitmap): implement `BITFIELD_RO`
 - feat(scripting): implement `EVAL_RO` and `EVALSHA_RO`
-- feat(scripting): Lua scripts and functions can use the `bit` and `cmsgpack` libraries, and scripts `redis.sha1hex`
+- feat(scripting): Lua scripts and functions can use the `bit`, `cmsgpack` and `struct` libraries, and scripts `redis.sha1hex`
 
 ### 🐛 Bug Fixes
 

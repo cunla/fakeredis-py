@@ -1,6 +1,6 @@
-"""The libraries Redis gives its Lua scripts besides cjson: `bit` and `cmsgpack`.
+"""The libraries Redis gives its Lua scripts besides cjson: `bit`, `cmsgpack` and `struct`.
 
-Each follows the C library Redis bundles: Lua BitOp and lua-cmsgpack 0.4.0. The
+Each follows the C library Redis bundles: Lua BitOp, lua-cmsgpack 0.4.0 and Roberto Ierusalimschy's struct 0.2. The
 functions take what lupa hands over for Lua values: bytes, bool, int or float, None, and Lua objects.
 """
 
@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import math
 import struct
+import sys
+from collections.abc import Iterator
 from typing import Any, Callable
 
 from fakeredis._helpers import SimpleError
@@ -325,13 +327,162 @@ def _msgpack_library(lua_module: Any, lua_runtime: Any) -> dict[str, Callable[..
     return {"pack": pack, "unpack": unpack, "unpack_one": unpack_one, "unpack_limit": unpack_limit}
 
 
+# struct
+
+_STRUCT_SIZES = {"b": 1, "h": 2, "l": 8, "t": 8, "f": 4, "d": 8, "x": 1}
+_STRUCT_MAX_INTEGER_SIZE = 32
+_STRUCT_MAX_ALIGNMENT = 8
+
+
+class _StructFormat:
+    """Walks over a format string, keeping the byte order and alignment its control characters set."""
+
+    def __init__(self, function: str, text: bytes) -> None:
+        self._function = function
+        self._text = text.decode("latin-1")
+        self._position = 0
+        self.little_endian = sys.byteorder == "little"
+        self._alignment = 1
+
+    def _number(self, default: int) -> int:
+        start = self._position
+        while self._text[self._position : self._position + 1] in tuple("0123456789"):
+            self._position += 1
+        return int(self._text[start : self._position]) if self._position > start else default
+
+    def _size(self, option: str) -> int:
+        if option == "c":
+            return self._number(1)
+        if option in "iI":
+            size = self._number(4)
+            if size > _STRUCT_MAX_INTEGER_SIZE:
+                raise LuaLibraryError(f"integral size {size} is larger than limit of {_STRUCT_MAX_INTEGER_SIZE}")
+            return size
+        # These come in both cases, signed and unsigned, but for T, f, d and x
+        return _STRUCT_SIZES[option.lower()] if option in "bBhHlLTfdx" else 0
+
+    def _control(self, option: str) -> None:
+        if option == " ":
+            return
+        if option in "<>":
+            self.little_endian = option == "<"
+        elif option == "!":
+            alignment = self._number(_STRUCT_MAX_ALIGNMENT)
+            if alignment == 0 or alignment & (alignment - 1):
+                raise LuaLibraryError(f"alignment {alignment} is not a power of 2")
+            self._alignment = alignment
+        else:
+            raise _bad_argument(1, self._function, f"invalid format option '{option}'")
+
+    def options(self) -> Iterator[tuple[str, int]]:
+        """The options that stand for data, each with its size."""
+        while self._position < len(self._text):
+            option = self._text[self._position]
+            self._position += 1
+            size = self._size(option)
+            if option in "bBhHlLTfdxcsiI":
+                yield option, size
+            elif self._function != "size" or not option.isalnum():
+                self._control(option)
+
+    def padding(self, position: int, option: str, size: int) -> int:
+        if size == 0 or option == "c":
+            return 0
+        return -position % min(size, self._alignment)
+
+
+def _struct_library(lua_module: Any) -> dict[str, Callable[..., Any]]:
+    def pack(*args: Any) -> bytes:
+        arguments = _Arguments(lua_module, "pack", args)
+        struct_format = _StructFormat("pack", arguments.string(1))
+        out = bytearray()
+        position = 1
+        for option, size in struct_format.options():
+            out += bytes(struct_format.padding(len(out), option, size))
+            if option == "x":
+                out += b"\0"
+                continue
+            position += 1
+            if option in "cs":
+                data = arguments.string(position, missing="nil")
+                if len(data) < size:
+                    raise _bad_argument(position + 1, "pack", "string too short")
+                out += data[:size] if size else data
+                if option == "s":
+                    out += b"\0"
+                continue
+            number = arguments.number(position, missing="nil")
+            order = "<" if struct_format.little_endian else ">"
+            if option in "fd":
+                try:
+                    out += struct.pack(order + option, number)
+                except OverflowError:  # too large for a float: C converts it to infinity
+                    out += struct.pack(order + option, math.copysign(math.inf, number))
+            else:
+                bits = _truncate(number) & 0xFFFFFFFFFFFFFFFF
+                data = bits.to_bytes(max(size, 8), "little")[:size]
+                out += data if struct_format.little_endian else data[::-1]
+        return bytes(out)
+
+    def unpack(*args: Any) -> tuple[Any, ...]:
+        arguments = _Arguments(lua_module, "unpack", args)
+        struct_format = _StructFormat("unpack", arguments.string(1))
+        data = arguments.string(2)
+        position = arguments.integer(3, 1) - 1
+        if position < 0:
+            raise _bad_argument(3, "unpack", "offset must be 1 or greater")
+        values: list[Any] = []
+        for option, size in struct_format.options():
+            position += struct_format.padding(position, option, size)
+            if option == "c" and size == 0:
+                # The value before gives the length, and is replaced by the string
+                length = _to_number(values[-1]) if values else None
+                if length is None:
+                    raise LuaLibraryError("format 'c0' needs a previous size")
+                values.pop()
+                size = _truncate(length)
+            if size < 0 or position + size > len(data):
+                raise _bad_argument(2, "unpack", "data string too short")
+            chunk = data[position : position + size]
+            if option == "c":
+                values.append(chunk)
+            elif option == "s":
+                end = data.find(b"\0", position)
+                if end < 0:
+                    raise LuaLibraryError("unfinished string in data")
+                values.append(data[position:end])
+                size = end - position + 1
+            elif option in "fd":
+                values.append(struct.unpack(("<" if struct_format.little_endian else ">") + option, chunk)[0])
+            elif option != "x":
+                low_bytes = chunk[:8] if struct_format.little_endian else chunk[-8:]
+                order = "little" if struct_format.little_endian else "big"
+                number = int.from_bytes(low_bytes, order, signed=option.islower())  # type: ignore[arg-type]
+                values.append(_to_lua_number(number))
+            position += size
+        return (*values, position + 1)
+
+    def size(*args: Any) -> int:
+        struct_format = _StructFormat("size", _Arguments(lua_module, "size", args).string(1))
+        position = 0
+        for option, option_size in struct_format.options():
+            if option == "s" or (option == "c" and option_size == 0):
+                name = "s" if option == "s" else "c0"
+                raise _bad_argument(1, "size", f"option '{name}' has no fixed size")
+            position += struct_format.padding(position, option, option_size) + option_size
+        return position
+
+    return {"pack": pack, "unpack": unpack, "size": size}
+
+
 def lua_libraries(
     lua_module: Any, lua_runtime: Any, wrap: Callable[[Callable[..., Any]], Callable[..., Any]]
 ) -> dict[bytes, Any]:
-    """The tables to set as the globals `bit` and `cmsgpack`, with `wrap` applied to every function."""
+    """The tables to set as the globals `bit`, `cmsgpack` and `struct`, with `wrap` applied to every function."""
     libraries = {
         b"bit": _bit_library(lua_module),
         b"cmsgpack": _msgpack_library(lua_module, lua_runtime),
+        b"struct": _struct_library(lua_module),
     }
     tables = {
         name: lua_runtime.table_from({key.encode(): wrap(function) for key, function in functions.items()})
