@@ -17,6 +17,7 @@ toc_depth: 2
   `CONFIG SET` changed
 - feat(bitmap): implement `BITFIELD_RO`
 - feat(scripting): implement `EVAL_RO`
+- feat(scripting): Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
 
 ### 🐛 Bug Fixes
 
