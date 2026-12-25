@@ -1,15 +1,18 @@
-"""The libraries Redis gives its Lua scripts besides cjson: `bit`.
+"""The libraries Redis gives its Lua scripts besides cjson: `bit` and `cmsgpack`.
 
-It follows the C library Redis bundles, Lua BitOp. The functions take what lupa hands over for Lua values: bytes, bool,
-int or float, None, and Lua objects.
+Each follows the C library Redis bundles: Lua BitOp and lua-cmsgpack 0.4.0. The
+functions take what lupa hands over for Lua values: bytes, bool, int or float, None, and Lua objects.
 """
 
 from __future__ import annotations
 
 import math
+import struct
 from typing import Any, Callable
 
 from fakeredis._helpers import SimpleError
+
+_MAX_EXACT_INTEGER = 2**53  # Lua 5.1 numbers are doubles
 
 
 class LuaLibraryError(SimpleError):
@@ -61,6 +64,10 @@ def to_lua_string(value: Any) -> bytes | None:
     return None
 
 
+def _to_lua_number(value: int) -> float:
+    return value if abs(value) <= _MAX_EXACT_INTEGER else float(value)
+
+
 class _Arguments:
     """The arguments of a call, checked the way the `luaL_check*` functions do."""
 
@@ -81,6 +88,19 @@ class _Arguments:
         if number is None:
             raise self._wrong_type(position, "number", missing)
         return number
+
+    def integer(self, position: int, default: int) -> int:
+        return default if self.get(position) is None else _truncate(self.number(position))
+
+    def string(self, position: int, missing: str = "no value") -> bytes:
+        string = to_lua_string(self.get(position))
+        if string is None:
+            raise self._wrong_type(position, "string", missing)
+        return string
+
+
+def _truncate(number: float) -> int:
+    return int(number) if math.isfinite(number) else 0
 
 
 # bit
@@ -145,14 +165,178 @@ def _bit_library(lua_module: Any) -> dict[str, Callable[..., Any]]:
     }
 
 
+# cmsgpack
+
+_MSGPACK_MAX_NESTING = 16  # Tables nested deeper are packed as nil
+# The first byte of each integer and float type, with the struct format of what follows
+_MSGPACK_NUMBERS = {
+    0xCA: ">f",
+    0xCB: ">d",
+    0xCC: ">B",
+    0xCD: ">H",
+    0xCE: ">I",
+    0xCF: ">Q",
+    0xD0: ">b",
+    0xD1: ">h",
+    0xD2: ">i",
+    0xD3: ">q",
+}
+# Likewise for the types that start with a length
+_MSGPACK_STRINGS = {0xD9: ">B", 0xDA: ">H", 0xDB: ">I"}
+_MSGPACK_ARRAYS = {0xDC: ">H", 0xDD: ">I"}
+_MSGPACK_MAPS = {0xDE: ">H", 0xDF: ">I"}
+
+
+def _msgpack_number(number: float) -> bytes:
+    if isinstance(number, float) and not (number.is_integer() and abs(number) < 2**63):
+        try:
+            single = struct.pack(">f", number)
+            if struct.unpack(">f", single)[0] == number:
+                return b"\xca" + single
+        except OverflowError:
+            pass
+        return b"\xcb" + struct.pack(">d", number)
+    value = int(number)
+    if -32 <= value <= 127:
+        return struct.pack(">b", value)
+    for first_byte in (0xCC, 0xCD, 0xCE, 0xCF) if value >= 0 else (0xD0, 0xD1, 0xD2, 0xD3):
+        try:
+            return bytes([first_byte]) + struct.pack(_MSGPACK_NUMBERS[first_byte], value)
+        except struct.error:
+            continue
+    return b"\xcb" + struct.pack(">d", value)
+
+
+def _msgpack_header(length: int, short_type: int, short_limit: int, long_types: dict[int, str]) -> bytes:
+    if length <= short_limit:
+        return bytes([short_type | length])
+    for first_byte, length_format in long_types.items():
+        if length < 1 << 8 * struct.calcsize(length_format):
+            return bytes([first_byte]) + struct.pack(length_format, length)
+    raise LuaLibraryError("value is too long")
+
+
+def _msgpack_pack(lua_module: Any, value: Any, level: int = 0) -> bytes:
+    if isinstance(value, bool):
+        return b"\xc3" if value else b"\xc2"
+    if isinstance(value, bytes):
+        return _msgpack_header(len(value), 0xA0, 31, _MSGPACK_STRINGS) + value
+    if isinstance(value, (int, float)):
+        return _msgpack_number(value)
+    if lua_module.lua_type(value) != "table" or level == _MSGPACK_MAX_NESTING:
+        return b"\xc0"
+    items = list(value.items())
+    indexes = {key for key, _ in items if isinstance(key, int) and not isinstance(key, bool) and key > 0}
+    if len(indexes) == len(items) and max(indexes, default=0) == len(items):
+        array = [_msgpack_pack(lua_module, value[index], level + 1) for index in range(1, len(items) + 1)]
+        return _msgpack_header(len(items), 0x90, 15, _MSGPACK_ARRAYS) + b"".join(array)
+    packed = [_msgpack_pack(lua_module, part, level + 1) for item in items for part in item]
+    return _msgpack_header(len(items), 0x80, 15, _MSGPACK_MAPS) + b"".join(packed)
+
+
+class _MsgpackReader:
+    def __init__(self, lua_runtime: Any, data: bytes, position: int) -> None:
+        self._lua_runtime = lua_runtime
+        self._data = data
+        self.position = position
+
+    def at_end(self) -> bool:
+        return self.position >= len(self._data)
+
+    def _take(self, size: int) -> bytes:
+        if self.position + size > len(self._data):
+            raise LuaLibraryError("Missing bytes in input.")
+        self.position += size
+        return self._data[self.position - size : self.position]
+
+    def _unpack(self, data_format: str) -> Any:
+        return struct.unpack(data_format, self._take(struct.calcsize(data_format)))[0]
+
+    def _array(self, length: int) -> Any:
+        return self._lua_runtime.table_from([self.read() for _ in range(length)])
+
+    def _map(self, length: int) -> Any:
+        table = self._lua_runtime.table()
+        for _ in range(length):
+            key, value = self.read(), self.read()
+            if key is None or (isinstance(key, float) and math.isnan(key)):
+                raise LuaLibraryError("Bad data format in input.")
+            table[key] = value
+        return table
+
+    def read(self) -> Any:
+        first = self._take(1)[0]
+        if first <= 0x7F:
+            return first
+        if first >= 0xE0:
+            return first - 256
+        if first <= 0x8F:
+            return self._map(first & 0x0F)
+        if first <= 0x9F:
+            return self._array(first & 0x0F)
+        if first <= 0xBF:
+            return self._take(first & 0x1F)
+        if first in (0xC0, 0xC2, 0xC3):
+            return {0xC0: None, 0xC2: False, 0xC3: True}[first]
+        if first in _MSGPACK_NUMBERS:
+            number = self._unpack(_MSGPACK_NUMBERS[first])
+            return _to_lua_number(number) if isinstance(number, int) else number
+        if first in _MSGPACK_STRINGS:
+            return self._take(self._unpack(_MSGPACK_STRINGS[first]))
+        if first in _MSGPACK_ARRAYS:
+            return self._array(self._unpack(_MSGPACK_ARRAYS[first]))
+        if first in _MSGPACK_MAPS:
+            return self._map(self._unpack(_MSGPACK_MAPS[first]))
+        raise LuaLibraryError("Bad data format in input.")
+
+
+def _msgpack_library(lua_module: Any, lua_runtime: Any) -> dict[str, Callable[..., Any]]:
+    def pack(*args: Any) -> bytes:
+        if not args:
+            raise _bad_argument(0, "pack", "MessagePack pack needs input.")
+        return b"".join(_msgpack_pack(lua_module, arg) for arg in args)
+
+    def read(data: bytes, limit: int, offset: int) -> tuple[list[Any], int]:
+        """Up to `limit` values (0 for all), and the offset of the next one, or -1 after the last."""
+        if limit < 0 or offset < 0:
+            raise LuaLibraryError(f"Invalid request to unpack with offset of {offset} and limit of {limit}.")
+        if offset > len(data):
+            raise LuaLibraryError(f"Start offset {offset} greater than input length {len(data)}.")
+        reader = _MsgpackReader(lua_runtime, data, offset)
+        values: list[Any] = []
+        while not reader.at_end() and (limit == 0 or len(values) < limit):
+            values.append(reader.read())
+        return values, -1 if reader.at_end() else reader.position
+
+    def unpack(*args: Any) -> tuple[Any, ...]:
+        return tuple(read(_Arguments(lua_module, "unpack", args).string(1), 0, 0)[0])
+
+    def unpack_one(*args: Any) -> tuple[Any, ...]:
+        arguments = _Arguments(lua_module, "unpack_one", args)
+        values, position = read(arguments.string(1), 1, arguments.integer(2, 0))
+        return (position, *values)
+
+    def unpack_limit(*args: Any) -> tuple[Any, ...]:
+        arguments = _Arguments(lua_module, "unpack_limit", args)
+        limit = _truncate(arguments.number(2))
+        values, position = read(arguments.string(1), limit, arguments.integer(3, 0))
+        return (position, *values)
+
+    return {"pack": pack, "unpack": unpack, "unpack_one": unpack_one, "unpack_limit": unpack_limit}
+
+
 def lua_libraries(
     lua_module: Any, lua_runtime: Any, wrap: Callable[[Callable[..., Any]], Callable[..., Any]]
 ) -> dict[bytes, Any]:
-    """The tables to set as the global `bit`, with `wrap` applied to every function."""
+    """The tables to set as the globals `bit` and `cmsgpack`, with `wrap` applied to every function."""
     libraries = {
         b"bit": _bit_library(lua_module),
+        b"cmsgpack": _msgpack_library(lua_module, lua_runtime),
     }
-    return {
+    tables = {
         name: lua_runtime.table_from({key.encode(): wrap(function) for key, function in functions.items()})
         for name, functions in libraries.items()
     }
+    tables[b"cmsgpack"][b"_NAME"] = b"cmsgpack"
+    tables[b"cmsgpack"][b"_VERSION"] = b"lua-cmsgpack 0.4.0"
+    return tables
