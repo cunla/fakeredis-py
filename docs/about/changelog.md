@@ -12,9 +12,10 @@ toc_depth: 2
 
 ### 🚀 Features
 
-- feat: `WAIT` command. It answers 0 at once, since there are never any replicas
-- feat: `TOUCH` command
-- feat: `BITFIELD_RO` command
+- feat(generic): implement `TOUCH` and `WAIT`. `WAIT` answers 0 at once, since there are never any replicas
+- feat(server): implement `CONFIG GET`. `CONFIG GET` reports the defaults of the server type and version, and what
+  `CONFIG SET` changed
+- feat(bitmap): implement `BITFIELD_RO`
 
 ### 🐛 Bug Fixes
 

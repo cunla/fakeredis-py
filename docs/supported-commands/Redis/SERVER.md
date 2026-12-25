@@ -1,4 +1,4 @@
-# Redis `server` commands (24/85 implemented)
+# Redis `server` commands (25/85 implemented)
 
 ## [ACL CAT](https://redis.io/commands/acl-cat/)
 
@@ -59,6 +59,10 @@ Returns a count of commands.
 ## [COMMAND INFO](https://redis.io/commands/command-info/)
 
 Returns information about one, multiple or all commands.
+
+## [CONFIG GET](https://redis.io/commands/config-get/)
+
+Returns the effective values of configuration parameters.
 
 ## [CONFIG SET](https://redis.io/commands/config-set/)
 
@@ -163,10 +167,6 @@ Returns a list of command names.
 #### [CONFIG](https://redis.io/commands/config/) <small>(not implemented)</small>
 
 A container for server configuration commands.
-
-#### [CONFIG GET](https://redis.io/commands/config-get/) <small>(not implemented)</small>
-
-Returns the effective values of configuration parameters.
 
 #### [CONFIG RESETSTAT](https://redis.io/commands/config-resetstat/) <small>(not implemented)</small>
 
