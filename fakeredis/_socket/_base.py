@@ -13,7 +13,7 @@ import redis
 from fakeredis import _msgs as msgs
 from fakeredis._commands import SUPPORTED_COMMANDS, Signature
 from fakeredis._core import CommandItem, FakeServer
-from fakeredis._helpers import QUEUED, NoResponse, SimpleError, SimpleString
+from fakeredis._helpers import QUEUED, NoResponse, PushMessage, SimpleError, SimpleString
 from fakeredis._socket._dragonfly import (
     DRAGONFLY_NO_SCRIPT_COMMANDS,
     DRAGONFLY_NO_TRANSACTION_COMMANDS,
@@ -125,6 +125,10 @@ class BaseFakeSocket(NotificationsMixin):
         if responses:
             responses.put(msg)
             self.response_ready.set()
+
+    def put_push(self, msg: list[Any]) -> None:
+        """Queue a pub/sub message. RESP2 has no push type, so there it is a response like any other."""
+        self.put_response(PushMessage(msg) if self._client_info.protocol_version == 3 else msg)
 
     def pause(self) -> None:
         self._paused = True

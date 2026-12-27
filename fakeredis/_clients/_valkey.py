@@ -24,6 +24,7 @@ def _validate_server_type(args_dict: dict[str, Any]) -> None:
 
 class FakeValkeyConnection(FakeBaseConnection, valkey.Connection):
     _connection_error_class = valkey.ConnectionError
+    _timeout_error_class = valkey.TimeoutError
 
     @staticmethod
     def _health_check_clock() -> float:
@@ -33,6 +34,7 @@ class FakeValkeyConnection(FakeBaseConnection, valkey.Connection):
 
 class FakeAsyncValkeyConnection(FakeBaseAsyncConnection, valkey.asyncio.Connection):
     _connection_error_class = valkey.ConnectionError
+    _timeout_error_class = valkey.TimeoutError
 
 
 class FakeValkey(FakeRedisMixin, valkey.Valkey):

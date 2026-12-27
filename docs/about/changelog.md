@@ -49,6 +49,11 @@ toc_depth: 2
 - fix: TopK commands no longer reseed or advance Python's global `random` generator
 - fix: the data of a client created without `server`, `host` or `path` is freed with the client, instead of staying in
   memory until the process exits
+- fix: on RESP3 connections, pub/sub messages and confirmations are push messages, which are not taken for the reply to a
+  command. `execute_command("SUBSCRIBE", ...)` now times out there, as it does with a real server
+- fix: clients respect `socket_timeout` when no reply comes, raising `TimeoutError` instead of waiting forever. Blocking
+  commands such as `BLPOP` still wait for their own timeout
+- fix: `TcpFakeServer` sends pub/sub messages to RESP3 clients as push messages
 - perf: `ZPOPMIN` and `ZPOPMAX` take time in proportion to the count, instead of copying the whole sorted set
 - perf: `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` only visit the indexes they are asked for
 

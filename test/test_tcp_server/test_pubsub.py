@@ -1,3 +1,4 @@
+import socket
 import threading
 import time
 from queue import Queue
@@ -52,3 +53,16 @@ def test_pubsub(tcp_server_address: tuple[str, int]):
         assert msg3["channel"] in bpatterns
         assert msg4["data"] == msg
         assert msg4["channel"] in bpatterns
+
+
+def test_pubsub_messages_are_pushes_in_resp3(tcp_server_address: tuple[str, int]):
+    with socket.create_connection(tcp_server_address, timeout=5) as sock, sock.makefile("rb") as reader:
+        sock.sendall(b"*2\r\n$9\r\nSUBSCRIBE\r\n$3\r\nfoo\r\n")
+        assert reader.read(len(b"*3\r\n")) == b"*3\r\n"
+    with socket.create_connection(tcp_server_address, timeout=5) as sock, sock.makefile("rb") as reader:
+        sock.sendall(b"*2\r\n$5\r\nHELLO\r\n$1\r\n3\r\n*2\r\n$9\r\nSUBSCRIBE\r\n$3\r\nfoo\r\n")
+        line = reader.readline()
+        while not line.startswith(b">"):  # skip the reply to HELLO
+            line = reader.readline()
+        assert line == b">3\r\n"
+        assert reader.read(24) == b"$9\r\nsubscribe\r\n$3\r\nfoo\r\n"

@@ -506,3 +506,26 @@ def test_pubsub_shardchannels(r: ClientType):
         assert wait_for_message(p)["type"] == "ssubscribe"
     expected = [b"bar", b"baz", b"foo", b"quux"]
     assert all(channel in r.pubsub_shardchannels() for channel in expected)
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.parametrize(
+    "channels",
+    [
+        pytest.param(("foo",), id="single"),
+        # The example hypothesis found in test_joint
+        pytest.param(("", "H", b"x\xbaU\xb2\xce\x17\x8e6\xf2h", "©À,\x18\U001049be"), id="hypothesis"),
+    ],
+)
+def test_ssubscribe_with_execute_command(create_connection, channels: tuple[Any, ...]):
+    r = create_connection(db=2, socket_timeout=0.1)
+    try:
+        if testtools.get_protocol_version(r) == 2:
+            assert r.execute_command("ssubscribe", *channels) == [b"ssubscribe", channels[0].encode(), 1]
+        else:
+            # RESP3 confirms a subscription with push messages only. The client sets those aside and keeps waiting for a
+            # reply to the command, which never comes.
+            with pytest.raises((redis.TimeoutError, valkey.TimeoutError)):
+                r.execute_command("ssubscribe", *channels)
+    finally:
+        r.connection_pool.disconnect()

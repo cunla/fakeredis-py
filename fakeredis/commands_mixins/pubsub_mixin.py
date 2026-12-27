@@ -13,7 +13,7 @@ DRAGONFLY_NON_CLUSTER_MSG = "ERR PUBSUB {} is not supported in non cluster mode"
 
 
 class PubSubCommandsMixin(CommandsMixinBase):
-    put_response: Callable[[Any], None]
+    put_push: Callable[[list[Any]], None]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -26,7 +26,7 @@ class PubSubCommandsMixin(CommandsMixinBase):
                 subs.add(self)
                 self._pubsub += 1
             msg = [mtype, channel, self._pubsub]
-            self.put_response(msg)
+            self.put_push(msg)
         return NoResponse()
 
     def _unsubscribe(self, channels: Iterable[bytes], subscribers: dict[bytes, Any], mtype: bytes) -> NoResponse:
@@ -43,7 +43,7 @@ class PubSubCommandsMixin(CommandsMixinBase):
                     del subscribers[channel]
                 self._pubsub -= 1
             msg = [mtype, channel, self._pubsub]
-            self.put_response(msg)
+            self.put_push(msg)
         return NoResponse()
 
     def _numsub(self, subscribers: dict[bytes, Any], *channels: bytes) -> list[Any]:
@@ -95,14 +95,14 @@ class PubSubCommandsMixin(CommandsMixinBase):
         msg = [b"message", channel, message]
         subs: Iterable[Any] = self._server.subscribers.get(channel, set())
         for sock in subs:
-            sock.put_response(msg)
+            sock.put_push(msg)
             receivers += 1
         for pattern, socks in self._server.psubscribers.items():
             regex = compile_pattern(pattern)
             if regex.match(channel):
                 msg = [b"pmessage", pattern, channel, message]
                 for sock in socks:
-                    sock.put_response(msg)
+                    sock.put_push(msg)
                     receivers += 1
         return receivers
 
@@ -112,14 +112,14 @@ class PubSubCommandsMixin(CommandsMixinBase):
         msg = [b"smessage", channel, message]
         subs: Iterable[Any] = self._shard_subscribers.get(channel, set())
         for sock in subs:
-            sock.put_response(msg)
+            sock.put_push(msg)
             receivers += 1
         for pattern, socks in self._server.psubscribers.items():
             regex = compile_pattern(pattern)
             if regex.match(channel):
                 msg = [b"pmessage", pattern, channel, message]
                 for sock in socks:
-                    sock.put_response(msg)
+                    sock.put_push(msg)
                     receivers += 1
         return receivers
 
