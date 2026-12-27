@@ -47,6 +47,8 @@ toc_depth: 2
   expel the listed item, and `TOPK.COUNT`, `TOPK.QUERY` and `TOPK.LIST` agree with Redis on items that lost their buckets
 - fix: TopK rows hash independently, so items no longer collide in every row at widths that are a power of two
 - fix: TopK commands no longer reseed or advance Python's global `random` generator
+- fix: the data of a client created without `server`, `host` or `path` is freed with the client, instead of staying in
+  memory until the process exits
 - perf: `ZPOPMIN` and `ZPOPMAX` take time in proportion to the count, instead of copying the whole sorted set
 - perf: `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` only visit the indexes they are asked for
 
