@@ -42,6 +42,11 @@ toc_depth: 2
 - fix: `ARGREP ... GLOB` supports negated sets such as `[^a]` and escapes, `*` matches newlines, and `NOCASE` is about ASCII letters only
 - fix: `ARGREP ... RE` matches a newline with `.`, and an invalid regular expression is a Redis error instead of a Python exception
 - fix: `ARINFO` refuses options other than `FULL`, and counts the slices of the array
+- fix: `TOPK.ADD` and `TOPK.INCRBY` no longer list an item twice when it is added again before the list is full
+- fix: `TOPK.*` commands handle colliding items as Redis does: an item that empties a bucket takes it over, equal counts
+  expel the listed item, and `TOPK.COUNT`, `TOPK.QUERY` and `TOPK.LIST` agree with Redis on items that lost their buckets
+- fix: TopK rows hash independently, so items no longer collide in every row at widths that are a power of two
+- fix: TopK commands no longer reseed or advance Python's global `random` generator
 - perf: `ZPOPMIN` and `ZPOPMAX` take time in proportion to the count, instead of copying the whole sorted set
 - perf: `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` only visit the indexes they are asked for
 
