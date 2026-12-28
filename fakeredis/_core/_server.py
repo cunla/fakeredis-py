@@ -118,6 +118,9 @@ class DbDetails:
 
 class FakeServer:
     _servers_map: ClassVar[dict[str, FakeServer]] = {}
+    # Servers of clients created without an address. Nobody can ask for them by name later on, so they are kept alive by
+    # the client's connection pool and not by this map.
+    _anonymous_servers: ClassVar[weakref.WeakValueDictionary[str, FakeServer]] = weakref.WeakValueDictionary()
 
     def __init__(
         self,
@@ -236,7 +239,17 @@ class FakeServer:
         return client_id
 
     @staticmethod
+    def create_anonymous_server(key: str, version: VersionType, server_type: ServerType) -> FakeServer:
+        """Create a server that `get_server` finds for as long as the caller holds on to it."""
+        server = FakeServer(version=version, server_type=server_type)
+        FakeServer._anonymous_servers[key] = server
+        return server
+
+    @staticmethod
     def get_server(key: str, version: VersionType, server_type: ServerType) -> FakeServer:
+        anonymous_server = FakeServer._anonymous_servers.get(key)
+        if anonymous_server is not None:
+            return anonymous_server
         if key not in FakeServer._servers_map:
             FakeServer._servers_map[key] = FakeServer(version=version, server_type=server_type)
         return FakeServer._servers_map[key]
