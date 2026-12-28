@@ -21,7 +21,7 @@ from fakeredis._socket._dragonfly import (
 from fakeredis._socket._notifications import NotificationsMixin
 from fakeredis._socket._resp import convert_to_resp2, extract_command, valid_response_type
 from fakeredis._typing import ResponseErrorType, ServerType, VersionType
-from fakeredis.commands_mixins.helpers import NoResponse, SimpleString
+from fakeredis.commands_mixins.helpers import NoResponse, PushMessage, SimpleString
 from fakeredis.model import ClientInfo, SimpleError
 
 _file_no_counter = itertools.count(8)
@@ -124,6 +124,10 @@ class BaseFakeSocket(NotificationsMixin):
         if responses:
             responses.put(msg)
             self.response_ready.set()
+
+    def put_push(self, msg: list[Any]) -> None:
+        """Queue a pub/sub message. RESP2 has no push type, so there it is a response like any other."""
+        self.put_response(PushMessage(msg) if self._client_info.protocol_version == 3 else msg)
 
     def pause(self) -> None:
         self._paused = True

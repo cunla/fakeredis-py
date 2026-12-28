@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fakeredis.commands_mixins.helpers import Float
+from fakeredis.commands_mixins.helpers import Float, PushMessage
 from fakeredis.model import SimpleError
 
 try:
@@ -113,7 +113,8 @@ def encode_reply(value: Any, protocol: int, nested: bool = False) -> bytes:
         header = b"~%d\r\n" if protocol == 3 else b"*%d\r\n"
         return header % len(value) + b"".join(encode_reply(item, protocol, nested=True) for item in value)
     if isinstance(value, (list, tuple)):
-        return b"*%d\r\n" % len(value) + b"".join(encode_reply(item, protocol, nested=True) for item in value)
+        header = b">%d\r\n" if isinstance(value, PushMessage) else b"*%d\r\n"
+        return header % len(value) + b"".join(encode_reply(item, protocol, nested=True) for item in value)
     raise TypeError(f"Cannot encode a reply of type {type(value).__name__}")
 
 
@@ -170,7 +171,9 @@ class TCPFakeRequestHandler(StreamRequestHandler):
             try:
                 if self.current_client.can_read():
                     try:
-                        response = self.current_client.read_response()
+                        # Push messages are the TCP client's to sort out. Decoding would turn them into plain lists,
+                        # and does nothing else here, since this connection leaves replies as bytes.
+                        response = self.current_client.read_response(push_request=True, disable_decoding=True)
                     except RaiseErrorTypes as e:
                         # An error reply, which read_response raises the way redis-py does. Send it and keep serving
                         # the connection, as a real server does.

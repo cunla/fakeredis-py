@@ -15,6 +15,13 @@ class SimpleString:
         return f"{self.__class__.__name__}({self.value!r})"
 
 
+class PushMessage(list):  # type: ignore[type-arg]
+    """A message the server sends a RESP3 client on its own account, rather than as the reply to a command.
+
+    Everything pub/sub sends is one: published messages, and the confirmations of (un)subscribing.
+    """
+
+
 class NoResponse:
     """Returned by pub/sub commands to indicate that no response should be returned"""
 

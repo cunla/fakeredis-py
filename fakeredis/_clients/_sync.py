@@ -4,7 +4,7 @@ import queue
 import time
 import warnings
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 import redis
 
@@ -14,10 +14,12 @@ from fakeredis._clients._setup import build_client_kwds
 from fakeredis._core import FakeSelector, FakeServer
 from fakeredis._socket import FakeSocket
 from fakeredis._typing import RaiseErrorTypes, Self, ServerType, VersionType
+from fakeredis.commands_mixins.helpers import PushMessage
 
 
 class FakeBaseConnection(FakeBaseConnectionMixin):
     _connection_error_class = redis.ConnectionError
+    _timeout_error_class: type[Exception] = redis.TimeoutError
 
     @staticmethod
     def _health_check_clock() -> float:
@@ -68,21 +70,45 @@ class FakeBaseConnection(FakeBaseConnectionMixin):
     def read_response(self, **kwargs: Any) -> Any:
         if not self._sock:
             raise self._connection_error_class(msgs.CONNECTION_ERROR_MSG)
-        if not self._server.connected:
-            try:
-                response = self._sock.responses.get_nowait()
-            except queue.Empty:
-                if kwargs.get("disconnect_on_error", True):
-                    self.disconnect()
-                raise self._connection_error_class(msgs.CONNECTION_ERROR_MSG)
-        else:
-            response = self._sock.responses.get()
+        # Newer client libraries pass a timeout for this read, where None waits forever. Anything else, their "not given"
+        # sentinel included, leaves it to the socket_timeout of the connection.
+        timeout = kwargs.get("timeout", self.socket_timeout)
+        if timeout is not None and not isinstance(timeout, (int, float)):
+            timeout = self.socket_timeout
+        deadline = None if timeout is None else time.monotonic() + timeout
+        disconnect_on_error = kwargs.get("disconnect_on_error", True)
+        response = self._next_response(deadline, disconnect_on_error)
+        # Like the RESP3 parser of the client library: a push message is no reply to a command, so unless the caller
+        # (PubSub) asks for those, drop it and wait for the reply.
+        while isinstance(response, PushMessage) and not kwargs.get("push_request", False):
+            response = self._next_response(deadline, disconnect_on_error)
 
         self._defer_health_check(self._health_check_clock())
         if isinstance(response, RaiseErrorTypes):
             raise response
         res = response if kwargs.get("disable_decoding", False) else self._decode(response)
         return res
+
+    def _next_response(self, deadline: float | None, disconnect_on_error: bool) -> Any:
+        """Take the next response off the queue, waiting for it until `deadline` (on time.monotonic)."""
+        conn = cast(Any, self)  # disconnect() belongs to the client library's connection class
+        responses = conn._sock.responses
+        if self._server.connected and deadline is None:
+            return responses.get()
+        try:
+            return responses.get_nowait()
+        except queue.Empty:
+            pass
+        error: Exception
+        if not self._server.connected:
+            error = self._connection_error_class(msgs.CONNECTION_ERROR_MSG)
+        elif FakeSelector(self._sock).check_can_read(deadline - time.monotonic()):  # type: ignore[operator]
+            return responses.get()
+        else:
+            error = self._timeout_error_class(self._timeout_message())
+        if disconnect_on_error:
+            conn.disconnect()
+        raise error
 
     def _get_from_local_cache(self, command: Sequence[str]) -> None:
         return None
