@@ -1,4 +1,4 @@
-# Redis `server` commands (23/85 implemented)
+# Redis `server` commands (25/85 implemented)
 
 ## [ACL CAT](https://redis.io/commands/acl-cat/)
 
@@ -60,6 +60,10 @@ Returns a count of commands.
 
 Returns information about one, multiple or all commands.
 
+## [CONFIG GET](https://redis.io/commands/config-get/)
+
+Returns the effective values of configuration parameters.
+
 ## [CONFIG SET](https://redis.io/commands/config-set/)
 
 Sets configuration parameters in-flight.
@@ -75,6 +79,10 @@ Removes all keys from all databases.
 ## [FLUSHDB](https://redis.io/commands/flushdb/)
 
 Remove all keys from the current database.
+
+## [INFO](https://redis.io/commands/info/)
+
+Returns information and statistics about the server.
 
 ## [LASTSAVE](https://redis.io/commands/lastsave/)
 
@@ -160,10 +168,6 @@ Returns a list of command names.
 
 A container for server configuration commands.
 
-#### [CONFIG GET](https://redis.io/commands/config-get/) <small>(not implemented)</small>
-
-Returns the effective values of configuration parameters.
-
 #### [CONFIG RESETSTAT](https://redis.io/commands/config-resetstat/) <small>(not implemented)</small>
 
 Resets the server's statistics.
@@ -199,10 +203,6 @@ Starts hotkeys tracking.
 #### [HOTKEYS STOP](https://redis.io/commands/hotkeys-stop/) <small>(not implemented)</small>
 
 Stops hotkeys tracking.
-
-#### [INFO](https://redis.io/commands/info/) <small>(not implemented)</small>
-
-Returns information and statistics about the server.
 
 #### [LATENCY](https://redis.io/commands/latency/) <small>(not implemented)</small>
 

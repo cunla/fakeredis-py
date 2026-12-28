@@ -11,9 +11,9 @@ from functools import lru_cache
 from json import JSONDecodeError
 from typing import Any, Callable, ClassVar
 
-from jsonpath_ng import JSONPath, Root
+from jsonpath_ng import DatumInContext, Fields, Index, JSONPath, Root
 from jsonpath_ng.exceptions import JsonPathParserError
-from jsonpath_ng.ext import parse
+from jsonpath_ng.ext.parser import parse
 
 from fakeredis import _helpers as helpers
 from fakeredis import _msgs as msgs
@@ -25,6 +25,8 @@ from fakeredis._typing import JsonType, ServerType
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import ZSet
 
+JSON_NEW_OBJECT_NOT_AT_ROOT_MSG = "ERR new objects must be created at the root"
+
 
 def _key_not_found(server_type: ServerType) -> helpers.SimpleError:
     """The error a JSON command answers with when the key does not exist.
@@ -32,6 +34,13 @@ def _key_not_found(server_type: ServerType) -> helpers.SimpleError:
     Dragonfly reports the plain `no such key`, where RedisJSON spells the operation out.
     """
     return helpers.SimpleError(msgs.NO_KEY_MSG if server_type == "dragonfly" else msgs.JSON_KEY_NOT_FOUND)
+
+
+def _new_object_not_at_root(server_type: ServerType) -> helpers.SimpleError:
+    """The error for creating a key with a path other than the root."""
+    if server_type == "dragonfly":
+        return _key_not_found(server_type)
+    return helpers.SimpleError(JSON_NEW_OBJECT_NOT_AT_ROOT_MSG)
 
 
 # Marks a JSON.ARRPOP match that is not an array, which servers report differently from an empty array.
@@ -76,7 +85,7 @@ def _parse_jsonpath(path: str | bytes, server_type: ServerType = "redis") -> JSO
 
 
 def _path_is_root(path: JSONPath) -> bool:
-    return path == Root()  # type: ignore
+    return path == Root()
 
 
 def _dict_deep_merge(source: JsonType, destination: dict[str, Any]) -> dict[str, Any]:
@@ -404,12 +413,7 @@ class JSONCommandsMixin(CommandsMixinBase):
             return val[0]
         return val
 
-    @command(
-        name=["JSON.DEL", "JSON.FORGET"],
-        fixed=(Key(),),
-        repeat=(bytes,),
-        flags=msgs.FLAG_LEAVE_EMPTY_VAL,
-    )
+    @command(name=["JSON.DEL", "JSON.FORGET"], fixed=(Key(),), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
     def json_del(self, key: CommandItem, path_str: bytes) -> int:
         if key.value is None:
             return 0
@@ -420,16 +424,40 @@ class JSONCommandsMixin(CommandsMixinBase):
             return 1
         curr_value = copy.deepcopy(key.value)
 
-        found_matches = path.find(curr_value)
-        res = 0
-        while len(found_matches) > 0:
-            item = found_matches[0]
-            curr_value = item.full_path.filter(lambda _: True, curr_value)
-            res += 1
-            found_matches = path.find(curr_value)
+        # Resolve every match against the original document before deleting anything: re-running the path after a
+        # deletion would match the array elements that shifted into the deleted positions.
+        def location(datum: DatumInContext | None) -> tuple[Any, Any] | None:
+            """The container holding `datum` and its key or (non-negative) index there."""
+            if datum is None or datum.context is None:
+                return None
+            container, step = datum.context.value, datum.path
+            if isinstance(step, Fields):
+                return container, step.fields[0]
+            if isinstance(step, Index):
+                return container, step.indices[0] % len(container)
+            return None
+
+        def slot_id(datum: DatumInContext | None) -> tuple[int, Any] | None:
+            loc = location(datum)
+            return None if loc is None else (id(loc[0]), loc[1])
+
+        matches = path.find(curr_value)
+        matched = {slot_id(m) for m in matches} - {None}
+        to_delete: dict[int, tuple[Any, set[Any]]] = {}
+        for m in matches:
+            loc, ancestor = location(m), m.context
+            while ancestor is not None and slot_id(ancestor) not in matched:
+                ancestor = ancestor.context
+            if loc is None or ancestor is not None:
+                continue  # Inside a match that is itself deleted.
+            to_delete.setdefault(id(loc[0]), (loc[0], set()))[1].add(loc[1])
+
+        for container, slots in to_delete.values():
+            for slot in sorted(slots, reverse=True):
+                del container[slot]
 
         key.update(curr_value)
-        return res
+        return sum(len(slots) for _, slots in to_delete.values())
 
     def _json_set(self, key: CommandItem, path_str: bytes, value: JsonType, *args: Any) -> SimpleString | None:
         path = _parse_jsonpath(path_str, self.server_type)
@@ -439,6 +467,10 @@ class JSONCommandsMixin(CommandsMixinBase):
         (nx, xx), _ = extract_args(args, ("nx", "xx"))
         if xx and nx:
             raise helpers.SimpleError(msgs.SYNTAX_ERROR_MSG)
+        if key.value is None and not _path_is_root(path):
+            if xx and self.server_type not in ("dragonfly", "kividb"):
+                return None
+            raise _new_object_not_at_root(self.server_type)
         old_value = old_value_list[0].value if len(old_value_list) > 0 else None
         if (nx and old_value is not None) or (xx and old_value is None):
             return None
@@ -484,10 +516,11 @@ class JSONCommandsMixin(CommandsMixinBase):
     def json_get(self, key: CommandItem, *args: bytes) -> bytes | None:
         if key.value is None:
             return None
-        paths = [arg for arg in args if not helpers.casematch(b"noescape", arg)]
+        # Without a path, Redis reads the root, as if given the legacy path "."
+        paths = [arg for arg in args if not helpers.casematch(b"noescape", arg)] or [b"."]
         no_wrapping_array = len(paths) == 1 and paths[0][0] == ord(b".")
 
-        formatted_paths: list[str] = [_format_path(arg) for arg in args if not helpers.casematch(b"noescape", arg)]
+        formatted_paths: list[str] = [_format_path(path) for path in paths]
         path_values = [self._get_single(key, path, len(formatted_paths) > 1) for path in formatted_paths]
 
         # Emulate the behavior of `redis-py`:
@@ -755,24 +788,22 @@ class JSONCommandsMixin(CommandsMixinBase):
     # Read operations
     @command(name="JSON.ARRINDEX", fixed=(Key(), bytes, bytes), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
     def json_arrindex(self, key: CommandItem, path_str: bytes, encoded_value: bytes, *args: bytes) -> JsonType:
-        start = max(0, Int.decode(args[0]) if len(args) > 0 else 0)
-        end = Int.decode(args[1]) if len(args) > 1 else -1
-        end = end if end > 0 else -1
+        start_arg = Int.decode(args[0]) if len(args) > 0 else 0
+        stop_arg = Int.decode(args[1]) if len(args) > 1 else 0
         expected_value = JSONObject.decode(encoded_value)
 
         def check_index(value: JsonType) -> int | None:
             if type(value) is not list:
                 return None
-            try:
-                ind = next(
-                    filter(
-                        lambda x: x[1] == expected_value and type(x[1]) is type(expected_value),
-                        enumerate(value[start:end]),
-                    )
-                )
-                return ind[0] + start
-            except StopIteration:
-                return -1
+            # A start past the end is read as the last element, and a stop of 0 as the end of the array
+            length = len(value)
+            last = length if self.server_type == "kividb" else length - 1  # KiviDB finds nothing past the end
+            start = max(0, length + start_arg) if start_arg < 0 else min(start_arg, max(0, last))
+            stop = max(0, length + stop_arg) if stop_arg < 0 else min(stop_arg or length, length)
+            for index in range(start, stop):
+                if value[index] == expected_value and type(value[index]) is type(expected_value):
+                    return index
+            return -1
 
         return self._read_iterate(check_index, key, path_str, error_on_zero_matches=True)
 
@@ -829,6 +860,14 @@ class JSONCommandsMixin(CommandsMixinBase):
     def json_mset(self, *args: Any) -> SimpleString:
         if len(args) < 3 or len(args) % 3 != 0:
             raise helpers.SimpleError(msgs.WRONG_ARGS_MSG6.format("json.mset"))
+        new_keys: set[bytes] = set()
+        for i in range(0, len(args), 3):
+            key, path_str = args[i], args[i + 1]
+            if key.value is None and key.key not in new_keys:
+                if not _path_is_root(_parse_jsonpath(path_str, self.server_type)):
+                    # Refused before anything is written: JSON.MSET is atomic
+                    raise _new_object_not_at_root(self.server_type)
+                new_keys.add(key.key)
         for i in range(0, len(args), 3):
             key, path_str, value = args[i], args[i + 1], args[i + 2]
             self._json_set(key, path_str, value)

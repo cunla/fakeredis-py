@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any, List, cast
 
 from fakeredis import _msgs as msgs
-from fakeredis._command_args_parsing import Float, Int, extract_args
+from fakeredis._command_args_parsing import Float, Int, extract_args, parse_random_count_args
 from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
 from fakeredis._helpers import OK, SimpleError, SimpleString, casematch, current_time
@@ -125,21 +125,24 @@ class HashCommandsMixin(CommandsMixinBase):
     def hvals(self, key: CommandItem) -> list[bytes]:
         return list(key.value.values())
 
-    @command(name="HRANDFIELD", fixed=(Key(Hash),), repeat=(bytes,))
+    @command(name="HRANDFIELD", fixed=(Key(),), repeat=(bytes,))
     def hrandfield(self, key: CommandItem, *args: bytes) -> list[list[str]] | list[str] | None:
-        if len(args) > 2:
-            raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-        if key.value is None or len(key.value) == 0:
-            return None
-        count = min(Int.decode(args[0]) if len(args) >= 1 else 1, len(key.value))
-        withvalues = casematch(args[1], b"withvalues") if len(args) >= 2 else False
+        count, withvalues = parse_random_count_args("hrandfield", args, b"withvalues", self.server_type)
+        hash_val = key.value
+        if hash_val is not None and type(hash_val) is not Hash:  # checked after the arguments, like the server
+            raise SimpleError(msgs.WRONGTYPE_MSG)
+        has_count = count is not None
+        if hash_val is None or len(hash_val) == 0:
+            return [] if has_count else None
+        count = min(count if count is not None else 1, len(hash_val))
         if count == 0:
             return []
 
+        res: list[Any]
         if count < 0:  # Allow repetitions
-            res = random.choices(sorted(key.value.items()), k=-count)
+            res = random.choices(sorted(hash_val.items()), k=-count)
         else:  # Unique values from hash
-            res = random.sample(sorted(key.value.items()), count)
+            res = random.sample(sorted(hash_val.items()), count)
 
         if withvalues:
             if self._resp_version == 2:
@@ -148,7 +151,7 @@ class HashCommandsMixin(CommandsMixinBase):
                 res = [list(t) for t in res]
         else:
             res = [t[0] for t in res]
-        return res
+        return res if has_count else res[0]
 
     def _hexpire(self, key: CommandItem, when_ms: int, *args: bytes, command: str = "hexpire") -> list[int]:
         # Deal with input arguments
@@ -359,6 +362,43 @@ class HashCommandsMixin(CommandsMixinBase):
         self.add_subkey_event(b"hexpire", key.key, expired_fields)
         self.add_subkey_event(b"hdel", key.key, deleted_fields)
         return res
+
+    @command(name="HIMPORT PREPARE", fixed=(bytes, bytes), repeat=(bytes,), server_types=("redis",))
+    def himport_prepare(self, name: bytes, *fields: bytes) -> SimpleString:
+        """HIMPORT PREPARE fieldset-name field [field ...]"""
+        if len(set(fields)) != len(fields):
+            raise SimpleError(msgs.DUPLICATE_FIELDSET_FIELD_MSG)
+        self._fieldsets[name] = fields
+        return OK
+
+    @command(name="HIMPORT SET", fixed=(Key(Hash), bytes, bytes), repeat=(bytes,), server_types=("redis",))
+    def himport_set(self, key: CommandItem, name: bytes, *values: bytes) -> SimpleString:
+        """HIMPORT SET key fieldset-name value [value ...]"""
+        fields = self._fieldsets.get(name)
+        if fields is None:
+            raise SimpleError(msgs.NO_SUCH_FIELDSET_MSG)
+        if len(values) != len(fields):
+            raise SimpleError(msgs.FIELDSET_VALUE_COUNT_MSG)
+        # The hash is replaced rather than merged into, which drops the key's TTL and its fields' TTLs with it. Values
+        # pair up with the fields as they were listed, while the hash keeps them in the fieldset's sorted order: shorter
+        # names first, then bytewise.
+        h = Hash()
+        h.update(dict(sorted(zip(fields, values), key=lambda item: (len(item[0]), item[0]))), clear_expiration=False)
+        key.value = h
+        self.add_subkey_event(b"hset", key.key, fields)
+        return OK
+
+    @command(name="HIMPORT DISCARD", fixed=(bytes,), server_types=("redis",))
+    def himport_discard(self, name: bytes) -> int:
+        """HIMPORT DISCARD fieldset-name"""
+        return int(self._fieldsets.pop(name, None) is not None)
+
+    @command(name="HIMPORT DISCARDALL", fixed=(), server_types=("redis",))
+    def himport_discardall(self) -> int:
+        """HIMPORT DISCARDALL"""
+        count = len(self._fieldsets)
+        self._fieldsets.clear()
+        return count
 
 
 def _get_fields(args: Sequence[bytes], with_values: bool = False, command: str = "") -> Sequence[bytes]:

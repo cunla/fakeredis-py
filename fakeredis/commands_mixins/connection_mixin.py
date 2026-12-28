@@ -13,7 +13,8 @@ from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 
 PONG = SimpleString(b"PONG")
 RESET = SimpleString(b"RESET")
-# Client types accepted by CLIENT KILL. fakeredis has no replication, so `master`, `replica` and `slave` are valid
+CLIENT_LIST_INVALID_ID_MSG = "ERR Invalid client ID"
+# Client types accepted by CLIENT KILL and CLIENT LIST. fakeredis has no replication, so `master`, `replica` and `slave` are valid
 # filters that never match a live connection.
 CLIENT_KILL_TYPES = {b"normal", b"master", b"replica", b"slave", b"pubsub"}
 
@@ -70,9 +71,9 @@ class ConnectionCommandsMixin(CommandsMixinBase):
         return OK
 
     @command(name="CLIENT GETNAME", fixed=(), repeat=())
-    def client_getname(self) -> bytes:
+    def client_getname(self) -> bytes | None:
         name: str = self._client_info.get("name", "")
-        return name.encode("utf-8")
+        return name.encode("utf-8") if name else None
 
     @command(name="CLIENT ID", fixed=(), repeat=())
     def client_getid(self) -> int:
@@ -85,22 +86,40 @@ class ConnectionCommandsMixin(CommandsMixinBase):
     @command(name="CLIENT LIST", fixed=(), repeat=(bytes,))
     def client_list_cmd(self, *args: bytes) -> bytes:
         sockets = self._server.sockets.copy()
+        client_type: bytes | None = None
+        filter_ids: set[int] = set()
         i = 0
-        filter_ids = set()
         while i < len(args):
+            if i > 0 and self.server_type not in ("valkey", "kividb"):
+                raise SimpleError(msgs.SYNTAX_ERROR_MSG)  # Only valkey and KiviDB combine filters
             if casematch(args[i], b"TYPE") and i + 1 < len(args):
+                client_type = args[i + 1].lower()
+                if client_type not in CLIENT_KILL_TYPES:
+                    raise SimpleError(msgs.CLIENT_KILL_UNKNOWN_TYPE_MSG.format(args[i + 1].decode(errors="replace")))
                 i += 2
-            if casematch(args[i], b"ID") and i + 1 < len(args):
+            elif casematch(args[i], b"ID") and i + 1 < len(args):
                 i += 1
-                while i < len(args):
-                    filter_ids.add(Int.decode(args[i]))
+                while i < len(args) and not (filter_ids and casematch(args[i], b"TYPE")):
+                    filter_ids.add(self._decode_client_list_id(args[i]))
                     i += 1
             else:
                 raise SimpleError(msgs.SYNTAX_ERROR_MSG)
+        if client_type is not None:
+            sockets = [sock for sock in sockets if self._client_type(sock) == client_type]
         if len(filter_ids) > 0:
             sockets = [sock for sock in sockets if sock._client_info["id"] in filter_ids]
         res = [item._client_info.as_bytes() for item in sockets]
         return b"\n".join(res)
+
+    def _decode_client_list_id(self, value: bytes) -> int:
+        if self.server_type not in ("valkey", "kividb"):
+            return Int.decode(value, CLIENT_LIST_INVALID_ID_MSG)
+        client_id = Int.decode(
+            value, msgs.SYNTAX_ERROR_MSG if self.server_type == "valkey" else msgs.CLIENT_KILL_INVALID_ID_MSG
+        )
+        if client_id <= 0:
+            raise SimpleError(msgs.CLIENT_KILL_INVALID_ID_MSG)
+        return client_id
 
     @command(name="HELLO", fixed=(), repeat=(bytes,))
     def hello(self, *args: bytes) -> dict[str, Any]:
@@ -332,6 +351,7 @@ class ConnectionCommandsMixin(CommandsMixinBase):
         self._reply_off = self._reply_skip = self._reply_skip_next = False
         self._no_evict = self._no_touch = False
         self._update_client_flags()
+        self._fieldsets.clear()
         self._client_info["name"] = ""
         self._client_info["resp"] = 2
         self._client_info["user"] = "default"

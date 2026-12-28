@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import queue
+import time
 import warnings
 from collections.abc import Sequence
 from typing import Any
@@ -18,7 +19,16 @@ from fakeredis._typing import RaiseErrorTypes, Self, ServerType, VersionType
 class FakeBaseConnection(FakeBaseConnectionMixin):
     _connection_error_class = redis.ConnectionError
 
+    @staticmethod
+    def _health_check_clock() -> float:
+        """The clock the client library's check_health() compares next_health_check against."""
+        # redis-py<6 times its health checks with the wall clock, later versions with a monotonic one.
+        return time.monotonic()
+
     def connect(self) -> None:
+        if self._sock:
+            # redis-py calls this before every command; an open connection already has its selector.
+            return
         super().connect()  # type: ignore
         # The selector is set in redis.Connection.connect() after _connect() is called
         self._selector: FakeSelector | None = FakeSelector(self._sock)
@@ -27,6 +37,11 @@ class FakeBaseConnection(FakeBaseConnectionMixin):
         # redis-py>=8.0 performs a real socket.getaddrinfo() DNS lookup here to determine the endpoint type for RESP3
         # maintenance notifications. A fake server never sends those notifications, so we skip the handshake entirely to
         # avoid any real network calls. See https://github.com/cunla/fakeredis-py/issues/513
+        return None
+
+    def _add_maint_notifications_to_handshake(self, *args: Any, **kwargs: Any) -> None:
+        # redis-py>=8.2 sends the maintenance notifications command along with the rest of the handshake instead of
+        # through activate_maint_notifications_handling_if_enabled(); skip it for the same reason.
         return None
 
     def _connect(self) -> FakeSocket:
@@ -63,6 +78,7 @@ class FakeBaseConnection(FakeBaseConnectionMixin):
         else:
             response = self._sock.responses.get()
 
+        self._defer_health_check(self._health_check_clock())
         if isinstance(response, RaiseErrorTypes):
             raise response
         res = response if kwargs.get("disable_decoding", False) else self._decode(response)

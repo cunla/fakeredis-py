@@ -1,20 +1,24 @@
 """
-Generates a JSON file with the following structure:
+Generates fakeredis/commands.json, the metadata the `COMMAND` and `ACL` commands report, from the redis/docs command
+list. It maps the name of every implemented command, lowercase, to the fields of its `COMMAND INFO` reply:
+
 {
-    "command_name": [
-      1. Name
-      2. Arity
-      3. Flags
-      4. First key
-      5. Last key
-      6. Step
-      7. ACL categories (as of Redis 6.0)
-      8. Tips (as of Redis 7.0)
-      9. Key specifications (as of Redis 7.0)
-      10. Subcommands (as of Redis 7.0)
-    ]
+  "acl": {
+    "arity": -1,                    # number of arguments, the command name included; negative: at least that many
+    "flags": [],
+    "first_key": 0,                 # position of the first key argument, 0 when the command takes no key
+    "last_key": 0,                  # position of the last key argument; negative counts from the end
+    "step": 0,                      # distance between two key arguments
+    "acl_categories": [],           # as of Redis 6.0
+    "tips": [],                     # as of Redis 7.0
+    "key_specs": [],                # as of Redis 7.0
+    "subcommands": ["acl cat", ...] # as of Redis 7.0: the names of the entries of its subcommands
+  },
+  "acl cat": {...},
+  ...
 }
-that is used for the `COMMAND` redis command.
+
+A subcommand is named `container subcommand`, and reported as `container|subcommand`.
 """
 
 from __future__ import annotations
@@ -65,59 +69,62 @@ def key_specs_array(cmd_info: dict[str, Any]) -> list[Any]:
     return []
 
 
-def get_command_info(cmd_name: str, all_commands: dict[str, Any]) -> list[Any]:
-    """Returns a list
-     1 Name //
-     2 Arity //
-     3 Flags //
-     4 First key //
-     5 Last key //
-     6 Step //
-     7 ACL categories (as of Redis 6.0) //
-     8 Tips (as of Redis 7.0) //
-     9 Key specifications (as of Redis 7.0)
-    10 Subcommands (as of Redis 7.0)
-    """
+def get_command_info(cmd_name: str, all_commands: dict[str, Any]) -> dict[str, Any]:
+    """The entry of `cmd_name`, without its subcommands"""
     print(f"Command {cmd_name}")
     cmd_info = all_commands[cmd_name]
-    first_key = dict_deep_get(cmd_info, "key_specs", 0, "begin_search", "spec", "index", default_value=0)
-    last_key = dict_deep_get(cmd_info, "key_specs", -1, "begin_search", "spec", "index", default_value=0)
-    step = dict_deep_get(cmd_info, "key_specs", 0, "find_keys", "spec", "keystep", default_value=0)
-    tips = []
-    subcommands = [get_command_info(cmd, all_commands) for cmd in all_commands if cmd.startswith(cmd_name + " ")]
     categories = set(cmd_info.get("acl_categories", []))
     for prefix, category in CATEGORIES.items():
         if cmd_name.startswith(prefix.lower()):
             categories.add(category)
-    res = [
-        cmd_name.lower().replace(" ", "|"),
-        cmd_info.get("arity", -1),
-        cmd_info.get("command_flags", []),
-        first_key,
-        last_key,
-        step,
-        sorted(categories),
-        tips,
-        key_specs_array(cmd_info),
-        subcommands,
-    ]
-    return res
+    return {
+        "arity": cmd_info.get("arity", -1),
+        "flags": cmd_info.get("command_flags", []),
+        "first_key": dict_deep_get(cmd_info, "key_specs", 0, "begin_search", "spec", "index", default_value=0),
+        "last_key": dict_deep_get(cmd_info, "key_specs", -1, "begin_search", "spec", "index", default_value=0),
+        "step": dict_deep_get(cmd_info, "key_specs", 0, "find_keys", "spec", "keystep", default_value=0),
+        "acl_categories": sorted(categories),
+        "tips": [],
+        "key_specs": key_specs_array(cmd_info),
+        "subcommands": [],
+    }
+
+
+def container_command_info() -> dict[str, Any]:
+    """The entry of a container command that is not implemented itself, only some of its subcommands"""
+    return {
+        "arity": -1,
+        "flags": [],
+        "first_key": 0,
+        "last_key": 0,
+        "step": 0,
+        "acl_categories": [],
+        "tips": [],
+        "key_specs": [],
+        "subcommands": [],
+    }
+
+
+def dumps(command_info_dict: dict[str, dict[str, Any]]) -> str:
+    """The JSON of `command_info_dict`, sorted by command, with each field on a line of its own"""
+    entries = []
+    for cmd in sorted(command_info_dict):
+        fields = ",\n".join(
+            f"    {json.dumps(name)}: {json.dumps(value)}" for name, value in command_info_dict[cmd].items()
+        )
+        entries.append(f"  {json.dumps(cmd)}: {{\n{fields}\n  }}")
+    return "{\n" + ",\n".join(entries) + "\n}\n"
 
 
 if __name__ == "__main__":
     implemented = implemented_commands()
-    command_info_dict: dict[str, list[Any]] = {}
     cmds = download_commands()
-    for cmd in cmds:
-        if cmd not in implemented:
-            continue
-        command_info_dict[cmd] = get_command_info(cmd, cmds)
-        subcommand = cmd.split(" ")
-        if len(subcommand) > 1:
-            command_info_dict.setdefault(
-                subcommand[0],
-                [subcommand[0], -1, [], 0, 0, 0, [], [], [], []],
-            )[9].append(command_info_dict[cmd])
-        print(command_info_dict[cmd])
+    command_info_dict: dict[str, dict[str, Any]] = {
+        cmd: get_command_info(cmd, cmds) for cmd in cmds if cmd in implemented
+    }
+    for cmd in sorted(command_info_dict):
+        container, _, subcommand = cmd.partition(" ")
+        if subcommand:
+            command_info_dict.setdefault(container, container_command_info())["subcommands"].append(cmd)
     with open(os.path.join(os.path.dirname(__file__), "..", "fakeredis", "commands.json"), "w") as f:
-        json.dump(command_info_dict, f)
+        f.write(dumps(command_info_dict))

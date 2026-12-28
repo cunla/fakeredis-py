@@ -18,6 +18,9 @@ pytestmark.extend(
     ]
 )
 
+# Categories of commands fakeredis does not implement: Redis Search, and Valkey 9.2's path hash (`PHSET`, ...).
+_UNSUPPORTED_CATEGORIES = {b"search", b"pathhash"}
+
 _VALKEY_UNSUPPORTED_COMMANDS = {
     "ardelrange",
     "arlastitems",
@@ -47,21 +50,25 @@ _VALKEY_UNSUPPORTED_COMMANDS = {
     "lmovem",
     "sdiffcard",
     "sunioncard",
+    "himport prepare",
+    "himport set",
+    "himport discard",
+    "himport discardall",
+    "digest",
+    "delex",
 }
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="8.8", min_valkey_ver="9.1")
 def test_acl_cat(r: ClientType, real_server_details: ServerDetails):
     fakeredis_categories = get_categories()
-    fakeredis_categories = {asbytes(cat) for cat in fakeredis_categories}
-    fakeredis_categories.add(b"search")
+    fakeredis_categories = {asbytes(cat) for cat in fakeredis_categories} | _UNSUPPORTED_CATEGORIES
     response_categories = r.acl_cat()
     response_categories = {asbytes(cat) for cat in response_categories}
     assert len(set(response_categories) - set(fakeredis_categories)) == 0, (
         f"Unexpected categories in ACL CAT response: {set(response_categories) - set(fakeredis_categories)}"
     )
-    if b"search" in response_categories:
-        response_categories.remove(b"search")  # `search` is not supported by fakeredis
+    response_categories -= _UNSUPPORTED_CATEGORIES
     for cat in response_categories:
         commands = get_commands_by_category(cat)
         commands = {cmd.decode() for cmd in commands}
@@ -331,7 +338,7 @@ def test_acl_whoami(r: ClientType):
     r.config_set("requirepass", "")
 
 
-def test_acl_log_auth_exist(r: ClientType, request):
+def test_acl_log_auth_exist(r: ClientType, request: pytest.FixtureRequest):
     username = "fredis-py-user"
 
     def teardown():
@@ -371,7 +378,7 @@ def test_acl_log_auth_exist(r: ClientType, request):
     assert auth_record["object"] == "AUTH"
 
 
-def test_acl_log_invalid_key(r: ClientType, request):
+def test_acl_log_invalid_key(r: ClientType, request: pytest.FixtureRequest):
     username = "fredis-py-user"
 
     def teardown():
@@ -425,7 +432,7 @@ def test_acl_log_invalid_key(r: ClientType, request):
     assert bad_command_record["object"].lower() == "hset"
 
 
-def test_acl_log_invalid_channel(r: ClientType, request):
+def test_acl_log_invalid_channel(r: ClientType, request: pytest.FixtureRequest):
     username = "fredis-py-user"
 
     def teardown():

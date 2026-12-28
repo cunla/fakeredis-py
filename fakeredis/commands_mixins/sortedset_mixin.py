@@ -6,15 +6,27 @@ import math
 import random
 import sys
 from collections.abc import Sequence
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar
 
 from fakeredis import _msgs as msgs
-from fakeredis._command_args_parsing import Float, Int, RedisType, StringTest, Timeout, extract_args, parse_mpop_args
+from fakeredis._command_args_parsing import (
+    Float,
+    Int,
+    RedisType,
+    StringTest,
+    Timeout,
+    extract_args,
+    parse_mpop_args,
+    parse_random_count_args,
+)
 from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
 from fakeredis._helpers import SimpleError, casematch, fix_range, null_terminate
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import AfterAny, BeforeAny, ExpiringMembersSet, ZSet
+
+ZRANGE_LIMIT_WITHOUT_BY_MSG = "ERR syntax error, LIMIT is only supported in combination with either BYSCORE or BYLEX"
+ZRANGE_BYLEX_WITHSCORES_MSG = "ERR syntax error, WITHSCORES not supported in combination with BYLEX"
 
 SORTED_SET_METHODS = {
     "ZUNIONSTORE": lambda s1, s2: s1 | s2,
@@ -75,11 +87,11 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         if count < 0:
             raise SimpleError(msgs.INDEX_NEGATIVE_ERROR_MSG)
         zset = key.value
-        members = list(zset)
-        if reverse:
-            members.reverse()
-        members = members[:count]
-        res = [[bytes(member), zset.get(member)] for member in members]
+        size = len(zset)
+        start, stop = (max(0, size - count), size) if reverse else (0, count)
+        popped = list(zset.islice_score(start, stop, reverse)) if zset else []
+        members = [member for _, member in popped]
+        res: list[Any] = [[bytes(member), score] for score, member in popped]
         if flatten_list:
             res = list(itertools.chain.from_iterable(res))
         for item in members:
@@ -93,6 +105,8 @@ class SortedSetCommandsMixin(CommandsMixinBase):
     def _bzpop(self, keys: list[bytes], reverse: bool, first_pass: bool) -> list[bytes | list[bytes]] | None:
         for key in keys:
             item = CommandItem(key, self._db, item=self._db.get(key), default=[])
+            if item and not isinstance(item.value, ZSet):
+                raise SimpleError(msgs.WRONGTYPE_MSG)
             temp_res = self._zpop(item, 1, reverse, flatten_list=False)
             if temp_res:
                 item.writeback()  # remove the key if the set is now empty
@@ -294,14 +308,21 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         items = self._limit_items(items, offset, count)
         return items
 
-    def _zrange_args(self, key: CommandItem, start: bytes, stop: bytes, *args: bytes) -> list[Any]:
-        (bylex, byscore, rev, (offset, count), withscores), _ = extract_args(
-            args, ("bylex", "byscore", "rev", "++limit", "withscores")
-        )
+    def _zrange_args(self, key: CommandItem, start: bytes, stop: bytes, *args: bytes, store: bool = False) -> list[Any]:
+        if store:
+            # WITHSCORES is not an argument of ZRANGESTORE, so extract_args rejects it as unknown, where it stands.
+            (bylex, byscore, rev, (offset, count)), _ = extract_args(args, ("bylex", "byscore", "rev", "++limit"))
+            withscores = False
+        else:
+            (bylex, byscore, rev, (offset, count), withscores), _ = extract_args(
+                args, ("bylex", "byscore", "rev", "++limit", "withscores")
+            )
         if offset is not None and not bylex and not byscore:
-            raise SimpleError(msgs.SYNTAX_ERROR_LIMIT_ONLY_WITH_MSG)
+            raise SimpleError(ZRANGE_LIMIT_WITHOUT_BY_MSG)
         if bylex and byscore:
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
+        if bylex and withscores:
+            raise SimpleError(ZRANGE_BYLEX_WITHSCORES_MSG)
 
         offset = offset or 0
         count = -1 if count is None else count
@@ -322,7 +343,7 @@ class SortedSetCommandsMixin(CommandsMixinBase):
 
     @command((Key(ZSet), Key(ZSet), bytes, bytes), (bytes,))
     def zrangestore(self, dest: CommandItem, src: CommandItem, start: bytes, stop: bytes, *args: bytes) -> int:
-        results_list = self._zrange_args(src, start, stop, *args)
+        results_list = self._zrange_args(src, start, stop, *args, store=True)
         res = ZSet()
         for item in results_list:
             res.add(item, src.value.get(item))
@@ -365,10 +386,9 @@ class SortedSetCommandsMixin(CommandsMixinBase):
     @command(name="ZRANK", fixed=(Key(ZSet), bytes), repeat=(bytes,))
     def zrank(self, key: CommandItem, member: bytes, *args: bytes) -> None | int | list[int | float]:
         (withscore,), _ = extract_args(args, ("withscore",))
+        zset: ZSet = key.value
         try:
-            rank: int
-            score: float
-            rank, score = key.value.rank(member)
+            rank, score = zset.rank(member)
             if withscore:
                 return [rank, score]
             return rank
@@ -378,11 +398,10 @@ class SortedSetCommandsMixin(CommandsMixinBase):
     @command(name="ZREVRANK", fixed=(Key(ZSet), bytes), repeat=(bytes,))
     def zrevrank(self, key: CommandItem, member: bytes, *args: bytes) -> None | int | list[int | float]:
         (withscore,), _ = extract_args(args, ("withscore",))
+        zset: ZSet = key.value
         try:
-            rank: int
-            score: float
-            rank, score = key.value.rank(member)
-            rev_rank = len(key.value) - 1 - rank
+            rank, score = zset.rank(member)
+            rev_rank = len(zset) - 1 - rank
             if withscore:
                 return [rev_rank, score]
             return rev_rank
@@ -418,12 +437,11 @@ class SortedSetCommandsMixin(CommandsMixinBase):
 
     @command((Key(ZSet), Int), (bytes, bytes))
     def zscan(self, key: CommandItem, cursor: int, *args: bytes) -> list[Any]:
-        new_cursor, ans = self._scan(key.value.items(), cursor, *args, scanned_key=key.key)
+        new_cursor, members = self._scan(key.value, cursor, *args, scanned_key=key.key)
         flat = []
-        # _scan returns the items it was given, and a sorted set's items are (member, score) pairs.
-        for member, score in cast("list[tuple[bytes, float]]", ans):
+        for member in members:
             flat.append(member)
-            flat.append(self._encodefloat(score, False))
+            flat.append(self._encodefloat(key.value[member], False))
         return [new_cursor, flat]
 
     @command((Key(ZSet), bytes))
@@ -482,6 +500,10 @@ class SortedSetCommandsMixin(CommandsMixinBase):
                 if aggregate not in (b"sum", b"min", b"max") and not (aggregate == b"count" and count_supported):
                     raise SimpleError(msgs.SYNTAX_ERROR_MSG)
                 i += 2
+            elif casematch(arg, b"weights") and self.server_type == "kividb" and func not in {"ZDIFF", "ZDIFFSTORE"}:
+                # KiviDB reports a WEIGHTS that runs out of arguments before it has one value per key as a bad
+                # weight, where redis calls it a syntax error.
+                raise SimpleError(msgs.INVALID_WEIGHT_MSG)
             else:
                 raise SimpleError(msgs.SYNTAX_ERROR_MSG)
 
@@ -503,15 +525,21 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         # We first build a regular dict and turn it into a ZSet. The reason is subtle: a ZSet won't update a score from
         # -0 to +0 (or vice versa) through assignment, but a regular dict will.
         out: dict[bytes, Any] = {}
+        # Redis only zeroes a NaN product for ZUNIONSTORE (see https://github.com/antirez/redis/issues/3954), while
+        # dragonfly and valkey >= 9.1.3 do it for ZINTERSTORE too -- so there inf * 1 + inf * 0 sums to inf rather than
+        # to NaN.
+        zero_nan_products = (
+            func in {"ZUNIONSTORE", "ZUNION"}
+            or self.server_type == "dragonfly"
+            or (self.server_type == "valkey" and self.version >= (9, 1, 3))
+        )
         # The sort affects the order of floating-point operations. Note that redis uses qsort(1), which has no stability
         # guarantees, so we can't be sure to match it in all cases.
         for s, w in sorted(zip(sets, weights), key=lambda x: len(x[0])):
             for member, score in s.items():
                 # With COUNT, each set contributes its weight regardless of the member's score.
                 score = w if aggregate == b"count" else score * w
-                # Redis only does this step for ZUNIONSTORE (see https://github.com/antirez/redis/issues/3954), while
-                # dragonfly does it for ZINTERSTORE too -- so there inf * 1 + inf * 0 sums to inf rather than to NaN.
-                if (func in {"ZUNIONSTORE", "ZUNION"} or self.server_type == "dragonfly") and math.isnan(score):
+                if zero_nan_products and math.isnan(score):
                     score = 0.0
                 if member not in out_members:
                     continue
@@ -602,28 +630,28 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         scores = map(key.value.get, members)
         return list(scores)
 
-    @command(name="ZRANDMEMBER", fixed=(Key(ZSet),), repeat=(bytes,))
-    def zrandmember(self, key: CommandItem, *args: bytes) -> list[Any] | None:
-        count, withscores = 1, None
-        if len(args) > 0:
-            count = Int.decode(args[0])
-        if len(args) > 1:
-            if casematch(b"withscores", args[1]):
-                withscores = True
-            else:
-                raise SimpleError(msgs.SYNTAX_ERROR_MSG)
+    @command(name="ZRANDMEMBER", fixed=(Key(),), repeat=(bytes,))
+    def zrandmember(self, key: CommandItem, *args: bytes) -> bytes | list[Any] | None:
+        count, withscores = parse_random_count_args("zrandmember", args, b"withscores", self.server_type)
         zset = key.value
-        if zset is None:
-            return None if len(args) == 0 else []
+        if zset is not None and type(zset) is not ZSet:  # checked after the arguments, like the server
+            raise SimpleError(msgs.WRONGTYPE_MSG)
+        if not zset:
+            return None if count is None else []
+        # Without a count, redis replies with one member; dragonfly with a one-element array
+        single_member = count is None and self.server_type != "dragonfly"
+        count = 1 if count is None else count
+        res: list[Any]
         if count < 0:  # Allow repetitions
-            res = random.choices(sorted(key.value.items()), k=-count)
+            res = random.choices(sorted(zset.items()), k=-count)
         else:  # Unique values from hash
-            count = min(count, len(key.value))
-            res = random.sample(sorted(key.value.items()), count)
+            count = min(count, len(zset))
+            res = random.sample(sorted(zset.items()), count)
 
         if not withscores:
             res = [t[0] for t in res]
-        elif self._resp_version == 2:
+            return res[0] if single_member else res
+        if self._resp_version == 2:
             res = [item for t in res for item in t]
         else:  # self._resp_version == 3 and withscores
             res = [list(item) for item in res]
@@ -632,6 +660,8 @@ class SortedSetCommandsMixin(CommandsMixinBase):
     def _zmpop(self, keys: Sequence[bytes], count: int, reverse: bool, first_pass: bool) -> list[Any] | None:
         for key in keys:
             item = CommandItem(key, self._db, item=self._db.get(key), default=[])
+            if item and not isinstance(item.value, ZSet):
+                raise SimpleError(msgs.WRONGTYPE_MSG)
             res = self._zpop(item, count, reverse, flatten_list=False)
             if res:
                 item.writeback()  # remove the key if the set is now empty

@@ -1,15 +1,14 @@
 from __future__ import annotations
 
-import random
 from typing import Any, Callable
 
 from fakeredis import _msgs as msgs
-from fakeredis._command_args_parsing import Int
+from fakeredis._command_args_parsing import Int, parse_random_count_args
 from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
 from fakeredis._helpers import OK, SimpleError, SimpleString, casematch
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
-from fakeredis.model import ExpiringMembersSet
+from fakeredis.model import ExpiringMembersSet, HyperLogLog
 
 
 def _calc_setop(op: Callable[..., Any], stop_if_missing: bool, key: CommandItem, *keys: CommandItem) -> Any:
@@ -132,7 +131,11 @@ class SetCommandsMixin(CommandsMixinBase):
         elif numkeys < len(args):
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
         keys = [CommandItem(args[i], self._db, item=self._db.get(args[i])) for i in range(numkeys)]
-
+        for key in keys:
+            if key.value is not None and not isinstance(key.value, ExpiringMembersSet):
+                raise SimpleError(msgs.WRONGTYPE_MSG)
+        if any(key.value is None for key in keys):
+            return 0
         res = _setop(lambda a, b: a & b, False, None, *keys)
         return len(res) if limit == 0 else min(limit, len(res))
 
@@ -178,10 +181,9 @@ class SetCommandsMixin(CommandsMixinBase):
         if count is None:
             if not key.value:
                 return None
-            item = random.sample(list(key.value), 1)[0]
-            key.value.remove(item)
+            item: bytes = key.value.pop_random()
             key.updated()
-            return item  # type: ignore
+            return item
         else:
             if count < 0:
                 # Dragonfly rejects the negative count while decoding it, so it reports the generic integer error rather
@@ -189,25 +191,26 @@ class SetCommandsMixin(CommandsMixinBase):
                 if self.server_type == "dragonfly":
                     raise SimpleError(msgs.INVALID_INT_MSG)
                 raise SimpleError(msgs.INDEX_NEGATIVE_ERROR_MSG)
-            items: bytes | list[bytes] = self.srandmember(key, count)
-            for item in items:
-                key.value.remove(item)
+            items: list[bytes] = []
+            for _ in range(min(count, len(key.value))):
+                items.append(key.value.pop_random())
                 key.updated()  # Inside the loop because redis special-cases count=0
             return items
 
-    @command((Key(ExpiringMembersSet),), (Int,))
-    def srandmember(self, key: CommandItem, count: int | None = None) -> bytes | list[bytes] | None:
+    @command((Key(),), (bytes,))
+    def srandmember(self, key: CommandItem, *args: bytes) -> bytes | list[bytes] | None:
+        count, _ = parse_random_count_args("srandmember", args, None, self.server_type)
+        members = key.value
+        if members is not None and type(members) is not ExpiringMembersSet:  # checked after the arguments
+            raise SimpleError(msgs.WRONGTYPE_MSG)
         if count is None:
-            if not key.value:
-                return None
-            else:
-                return random.sample(list(key.value), 1)[0]  # type: ignore
-        elif count >= 0:
-            count = min(count, len(key.value))
-            return random.sample(list(key.value), count)
-        else:
-            items = list(key.value)
-            return [random.choice(items) for _ in range(-count)]
+            items: list[bytes] = members.random_members(1) if members is not None else []
+            return items[0] if items else None
+        if members is None:
+            return []
+        if count >= 0:
+            return members.random_members(count)
+        return members.random_members(-count, distinct=False)
 
     @command((Key(ExpiringMembersSet), bytes), (bytes,))
     def srem(self, key: CommandItem, *members: bytes) -> int:
@@ -233,22 +236,32 @@ class SetCommandsMixin(CommandsMixinBase):
 
     # Hyperloglog commands
     # These are not quite the same as the real redis ones, which are approximate and store the results in a string.
-    # Instead, it is implemented on top of sets.
+    # Instead, a HyperLogLog keeps every element added, so counts are exact.
 
-    @command((Key(ExpiringMembersSet),), (bytes,))
+    @command((Key(HyperLogLog),), (bytes,), flags=msgs.FLAG_DO_NOT_CREATE)
     def pfadd(self, key: CommandItem, *elements: bytes) -> int:
-        result = self.sadd(key, *elements)
-        # Per the documentation:
-        # - 1 if at least 1 HyperLogLog internal register was altered. 0 otherwise.
-        return 1 if result > 0 else 0
+        # Per the documentation: 1 if at least 1 HyperLogLog internal register was altered, 0 otherwise. Creating the
+        # key counts as altering it, even with no elements.
+        if key.value is None:
+            key.value = HyperLogLog(elements)
+            return 1
+        if key.value.add(elements):
+            key.updated()
+            return 1
+        return 0
 
-    @command((Key(ExpiringMembersSet),), (Key(ExpiringMembersSet),))
+    @command((Key(HyperLogLog),), (Key(HyperLogLog),), flags=msgs.FLAG_DO_NOT_CREATE)
     def pfcount(self, *keys: CommandItem) -> int:
         """Return the approximated cardinality of the set observed by the HyperLogLog at key(s)."""
-        return len(self.sunion(*keys))
+        return len(set().union(*(key.value for key in keys if key)))
 
-    @command((Key(ExpiringMembersSet), Key(ExpiringMembersSet)), (Key(ExpiringMembersSet),))
+    @command((Key(HyperLogLog),), (Key(HyperLogLog),), flags=msgs.FLAG_DO_NOT_CREATE)
     def pfmerge(self, dest: CommandItem, *sources: CommandItem) -> SimpleString:
-        """Merge N different HyperLogLogs into a single one."""
-        self.sunionstore(dest, *sources)
+        """Merge the sources into dest, creating it if missing; an existing dest counts as one of the sources."""
+        elements = set().union(*(source.value for source in sources if source))
+        if dest.value is None:
+            dest.value = HyperLogLog(elements)
+        else:
+            dest.value.add(elements)
+            dest.updated()
         return OK

@@ -27,14 +27,18 @@ from fakeredis.model import ClientInfo
 _file_no_counter = itertools.count(8)
 
 
+# Exact types (not subclasses) of reply elements that `_decode_result` has nothing to do for.
+_PLAIN_RESULT_TYPES = frozenset((bytes, int, float, type(None)))
+
+
 def _get_next_file_no() -> int:
     return next(_file_no_counter)
 
 
 class BaseFakeSocket(NotificationsMixin):
-    _clear_watches: Callable[[], None]
     abort_transaction: Callable[[], None]
     _forget_transaction: Callable[[], None]
+    _clear_watches: Callable[[], None]
     _queueing: bool
     ACCEPTED_COMMANDS_WHILE_PUBSUB: ClassVar[set[str]] = {
         "ping",
@@ -85,6 +89,7 @@ class BaseFakeSocket(NotificationsMixin):
         self._blocked = False
         self._unblock_reason: bytes | None = None
         self._subkey_events = []
+        self._fieldsets = {}
         self._parser = self._parse_commands()
         self._parser.send(None)
         # Assigned elsewhere
@@ -133,17 +138,6 @@ class BaseFakeSocket(NotificationsMixin):
 
     def fileno(self) -> int:
         return self._fileno
-
-    def _cleanup(self, server: Any) -> None:
-        """Remove all the references to `self` from `server`.
-
-        This is called with the server lock held, but it may be some time after self.close.
-        """
-        for subs in server.subscribers.values():
-            subs.discard(self)
-        for subs in server.psubscribers.values():
-            subs.discard(self)
-        self._clear_watches()
 
     def kill(self) -> None:
         """Disconnect this socket on behalf of CLIENT KILL, from any connection.
@@ -243,7 +237,7 @@ class BaseFakeSocket(NotificationsMixin):
                 unknown_command = True
                 raise
             # ACL check
-            self._server.acl.validate_command(self._client_info.user, self._client_info.as_bytes(), fields)
+            self._server.acl.validate_command(self._client_info.user, self._client_info, fields)
             with self._server.lock:
                 # Clean out old connections
                 while True:
@@ -258,7 +252,7 @@ class BaseFakeSocket(NotificationsMixin):
                 now = time.time()
                 for db in self._server.dbs.values():
                     db.time = now
-                sig.check_arity(cmd_arguments, self.version)
+                sig.check_arity(cmd_arguments)
                 if self._queueing and self._transaction is not None and msgs.FLAG_TRANSACTION not in sig.flags:
                     if self.server_type == "dragonfly" and cmd in DRAGONFLY_NO_TRANSACTION_COMMANDS:
                         raise SimpleError(msgs.DRAGONFLY_NOT_IN_TRANSACTION_MSG.format(cmd.upper()))
@@ -296,7 +290,7 @@ class BaseFakeSocket(NotificationsMixin):
         self._subkey_events = []
         is_dragonfly = self.server_type == "dragonfly"
         try:
-            ret = sig.apply(args, self._db, self.version)
+            ret = sig.apply(args, self._db)
             if from_script and (
                 msgs.FLAG_NO_SCRIPT in sig.flags or (is_dragonfly and sig.name in DRAGONFLY_NO_SCRIPT_COMMANDS)
             ):
@@ -342,7 +336,7 @@ class BaseFakeSocket(NotificationsMixin):
     def _decode_result(self, result: Any) -> Any:
         """Convert SimpleString and SimpleError, recursively"""
         if isinstance(result, list):
-            return [self._decode_result(r) for r in result]
+            return [r if type(r) in _PLAIN_RESULT_TYPES else self._decode_result(r) for r in result]
         elif isinstance(result, SimpleString):
             return result.value
         elif isinstance(result, SimpleError):

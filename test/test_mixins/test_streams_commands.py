@@ -1,5 +1,7 @@
 import threading
 import time
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 import redis
@@ -8,10 +10,11 @@ import valkey
 from fakeredis import _msgs as msgs
 from fakeredis._typing import ClientType
 from test import testtools
+from test.conftest import ServerDetails
 from test.testtools import get_protocol_version, resp_conversion
 
 
-def get_ids(results):
+def get_ids(results: list[Any]):
     return [result[0] for result in results]
 
 
@@ -184,6 +187,90 @@ def test_xrevrange(r: ClientType):
     assert get_ids(results) == [m4]
 
 
+def test_xrange_xrevrange_count(r: ClientType):
+    stream = "stream"
+    ids = [r.xadd(stream, {"n": i}, id=f"{i}-0") for i in range(1, 11)]
+
+    assert get_ids(r.xrange(stream, count=3)) == ids[:3]
+    assert get_ids(r.xrange(stream, min="4", count=3)) == ids[3:6]
+    assert get_ids(r.xrange(stream, min="(4-0", count=3)) == ids[4:7]
+    assert get_ids(r.xrange(stream, min="4", max="5", count=3)) == ids[3:5]
+    assert get_ids(r.xrange(stream, min="9", count=3)) == ids[8:]
+    assert get_ids(r.xrange(stream, min="5", max="4", count=3)) == []
+    assert get_ids(r.xrange(stream, min="11", count=3)) == []
+    assert get_ids(r.xrange(stream, count=100)) == ids
+
+    assert get_ids(r.xrevrange(stream, count=3)) == ids[:6:-1]
+    assert get_ids(r.xrevrange(stream, max="7", count=3)) == ids[6:3:-1]
+    assert get_ids(r.xrevrange(stream, max="(7-0", count=3)) == ids[5:2:-1]
+    assert get_ids(r.xrevrange(stream, max="5", min="4", count=3)) == ids[4:2:-1]
+    assert get_ids(r.xrevrange(stream, max="2", count=3)) == ids[1::-1]
+    assert get_ids(r.xrevrange(stream, max="4", min="5", count=3)) == []
+    assert get_ids(r.xrevrange(stream, count=100)) == ids[::-1]
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7.4")
+@pytest.mark.unsupported_server_types("dragonfly")
+@pytest.mark.parametrize("kwargs", [{}, {"count": 5}, {"block": 10}])
+def test_xread_plus_reads_the_last_entry(r: ClientType, kwargs: dict[str, int]):
+    r.xadd("s", {"k": 1}, id="1-0")
+    r.xadd("s", {"k": 2}, id="2-0")
+    last_entry = (b"2-0", {b"k": b"2"})
+    expected = resp_conversion(r, {b"s": [[last_entry]]}, [[b"s", [last_entry]]])
+    assert r.xread(streams={"s": "+"}, **kwargs) == expected
+    assert r.xread(streams={"s": "+", "missing": "+"}, **kwargs) == expected
+    assert not r.xread(streams={"missing": "+"}, **kwargs)
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7.4")
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_xread_plus_after_deleting_the_last_entry(r: ClientType, real_server_details: ServerDetails):
+    r.xadd("s", {"k": 1}, id="1-0")
+    r.xadd("s", {"k": 2}, id="2-0")
+    r.xdel("s", "2-0")
+    entry = (b"1-0", {b"k": b"1"})
+    if real_server_details.server_type == "valkey":
+        assert not r.xread(streams={"s": "+"})
+    else:
+        assert r.xread(streams={"s": "+"}) == resp_conversion(r, {b"s": [[entry]]}, [[b"s", [entry]]])
+    r.xdel("s", "1-0")
+    assert not r.xread(streams={"s": "+"})
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7.4")
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+def test_xreadgroup_refuses_plus(r: ClientType):
+    r.xadd("s", {"k": 1}, id="1-0")
+    r.xgroup_create("s", "g", 0)
+    with pytest.raises((redis.ResponseError, valkey.ResponseError), match="The \\+ ID is meaningless"):
+        r.xreadgroup("g", "c", {"s": "+"})
+
+
+def test_xread_count_limits(r: ClientType):
+    stream = "stream"
+    ids = [r.xadd(stream, {"n": i}, id=f"{i}-0") for i in range(1, 11)]
+
+    def read_ids(start: str, count: int):
+        res = r.xread({stream: start}, count=count)
+        entries = res[0][1] if isinstance(res, list) else res[stream.encode()][0]
+        return get_ids(entries)
+
+    assert read_ids("0", 3) == ids[:3]
+    assert read_ids("4", 3) == ids[4:7]
+    assert read_ids("8", 3) == ids[8:]
+    assert read_ids("0", 100) == ids
+
+
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+def test_xread_count_not_positive(r: ClientType):
+    stream = "stream"
+    for i in range(1, 6):
+        r.xadd(stream, {"n": i}, id=f"{i}-0")
+    everything = r.execute_command("XREAD", "STREAMS", stream, "0")
+    assert r.execute_command("XREAD", "COUNT", "0", "STREAMS", stream, "0") == everything
+    assert r.execute_command("XREAD", "COUNT", "-2", "STREAMS", stream, "0") == everything
+
+
 def test_xrevrange_exclusive(r: ClientType):
     stream = "stream"
     m1, m2, m3, m4 = _add_to_stream(r, stream, 4)
@@ -248,7 +335,7 @@ def test_xrange_bounds_without_sequence_number(r: ClientType):
     ]
 
 
-def get_stream_message(client, stream, message_id):
+def get_stream_message(client: ClientType, stream: str, message_id: bytes):
     """Fetch a stream message and format it as a (message_id, fields) pair"""
     response = client.xrange(stream, min=message_id, max=message_id)
     assert len(response) == 1
@@ -277,7 +364,7 @@ def test_xread_blocking_no_count(r: ClientType):
     assert m1[0][1] == {b"value": b"1234"}
 
 
-def test_xread(r: ClientType, real_server_details):
+def test_xread(r: ClientType, real_server_details: ServerDetails):
     stream = "stream"
     m1 = r.xadd(stream, {"foo": "bar"})
     m2 = r.xadd(stream, {"bing": "baz"})
@@ -392,7 +479,7 @@ def test_xgroup_create_connection7(r: ClientType):
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7", max_redis_ver="8.2")
-def test_xgroup_setid_redis7(r: ClientType, real_server_details):
+def test_xgroup_setid_redis7(r: ClientType, real_server_details: ServerDetails):
     stream, group = "stream", "group"
     message_id = r.xadd(stream, {"foo": "bar"})
 
@@ -469,7 +556,7 @@ def test_xinfo_consumers(r: ClientType):
     assert info == expected
 
 
-def test_xreadgroup(r: ClientType, real_server_details):
+def test_xreadgroup(r: ClientType, real_server_details: ServerDetails):
     stream, group, consumer = "stream", "group", "consumer1"
     with pytest.raises(Exception) as ctx:
         r.xreadgroup(group, consumer, streams={stream: ">"})
@@ -619,7 +706,7 @@ def test_xack(r: ClientType):
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
-def test_xinfo_stream_redis7(r: ClientType, real_server_details):
+def test_xinfo_stream_redis7(r: ClientType, real_server_details: ServerDetails):
     stream = "stream"
     m1 = r.xadd(stream, {"foo": "bar"})
     m2 = r.xadd(stream, {"foo": "bar"})
@@ -675,7 +762,7 @@ def test_xinfo_groups_missing_stream(r: ClientType):
     assert not r.exists(stream)
 
 
-def test_xpending_missing_stream_or_group(r: ClientType, real_server_details):
+def test_xpending_missing_stream_or_group(r: ClientType, real_server_details: ServerDetails):
     stream, group = "stream", "group"
     # Dragonfly looks the key up before the group, so a missing stream is "no such key".
     missing_stream_error = "no such key" if real_server_details.server_type == "dragonfly" else "NOGROUP"
@@ -1002,7 +1089,7 @@ def test_xclaim_min_idle_time_not_met_leaves_delivery_count(r: ClientType):
     assert _times_delivered(r, stream, group) == 1
 
 
-def test_xread_blocking(create_connection, real_server_details):
+def test_xread_blocking(create_connection: Callable[..., ClientType], real_server_details: ServerDetails):
     # thread with xread block 0 should hang putting data in the stream should unblock it
     event = threading.Event()
     event.clear()
@@ -1076,7 +1163,7 @@ def test_xreadgroup_read_2(r: ClientType):
     assert len(messages) == len(streams)
 
 
-def test_xreadgroup_pel_read(r: ClientType, real_server_details):
+def test_xreadgroup_pel_read(r: ClientType, real_server_details: ServerDetails):
     stream, group, consumer = "stream", "group", "consumer1"
     c1 = {b"foo": b"bar"}
     c2 = {b"bing": b"baz"}
@@ -1326,6 +1413,26 @@ def test_xack_after_a_claim_does_not_drive_pending_negative(r: ClientType):
     assert r.xpending(stream, group)["pending"] == 1
 
 
+@pytest.mark.unsupported_server_types("dragonfly")  # Dragonfly checks the IDs before the key and group
+def test_xack_invalid_id_on_missing_key_or_group(r: ClientType):
+    stream, group = "stream", "group"
+    # A missing key or group answers 0 before any ID is looked at.
+    assert r.xack("nokey", group, "notanid") == 0
+    _deliver(r, stream, group, 1)
+    assert r.xack(stream, "nogroup", "notanid") == 0
+
+
+def test_xack_invalid_id(r: ClientType):
+    stream, group = "stream", "group"
+    ids = _deliver(r, stream, group, 2)
+    with pytest.raises((redis.ResponseError, valkey.ResponseError), match="Invalid stream ID"):
+        r.xack(stream, group, "notanid")
+    # The bad ID is rejected before the valid one is acknowledged.
+    with pytest.raises((redis.ResponseError, valkey.ResponseError), match="Invalid stream ID"):
+        r.xack(stream, group, ids[0], "notanid")
+    assert r.xpending(stream, group)["pending"] == 2
+
+
 def test_xclaim_force_credits_the_claiming_consumer(r: ClientType):
     stream, group = "stream", "group"
     r.xgroup_create(stream, group, id="0", mkstream=True)
@@ -1357,3 +1464,48 @@ def test_xreadgroup_noack_leaves_the_pending_count_at_zero(r: ClientType):
     r.xreadgroup(group, "consumer1", streams={stream: ">"}, noack=True)
     assert _consumer_pending(r, stream, group) == {b"consumer1": 0}
     assert r.xpending(stream, group)["pending"] == 0
+
+
+@pytest.mark.parametrize("count", [None, 5])
+def test_xreadgroup_blocking(create_connection: Callable[..., ClientType], count: int | None):
+    r = create_connection(db=1)  # not flushed between tests
+    r.delete("stream")
+    r.xadd("stream", {"x": "1"}, id="1-0")
+    r.xgroup_create("stream", "group", id="0")
+    # Entries already there are returned right away
+    start = time.time()
+    res = r.xreadgroup("group", "consumer", {"stream": ">"}, count=count, block=5000)
+    assert time.time() - start < 1
+    assert get_ids(testtools.raw_command(r, "XRANGE", "stream", "-", "+")) == [b"1-0"]
+    entries = res[0][1] if get_protocol_version(r) == 2 else res[b"stream"][0]
+    assert get_ids(entries) == [b"1-0"]
+
+    # Otherwise the read waits for one
+    def add_entry():
+        time.sleep(0.2)
+        create_connection(db=1).xadd("stream", {"x": "2"}, id="2-0")
+
+    thread = threading.Thread(target=add_entry)
+    thread.start()
+    start = time.time()
+    res = r.xreadgroup("group", "consumer", {"stream": ">"}, count=count, block=5000)
+    assert time.time() - start >= 0.1
+    thread.join()
+    entries = res[0][1] if get_protocol_version(r) == 2 else res[b"stream"][0]
+    assert get_ids(entries) == [b"2-0"]
+
+
+# Dragonfly reads nothing for COUNT 0, and rejects a negative COUNT
+@pytest.mark.unsupported_server_types("dragonfly")
+@pytest.mark.parametrize("count", [0, -1])
+def test_xreadgroup_count_not_positive(r: ClientType, count: int):
+    for i in range(1, 4):
+        r.xadd("stream", {"x": i}, id=f"{i}-0")
+    r.xgroup_create("stream", "group", id="0")
+    # Like XREAD, a COUNT of 0 or less reads everything, both new entries and the consumer's history
+    for start_id in (">", "0"):
+        res = testtools.raw_command(
+            r, "XREADGROUP", "GROUP", "group", "c", "COUNT", count, "STREAMS", "stream", start_id
+        )
+        entries = res[0][1] if isinstance(res, list) else res[b"stream"]
+        assert get_ids(entries) == [b"1-0", b"2-0", b"3-0"]

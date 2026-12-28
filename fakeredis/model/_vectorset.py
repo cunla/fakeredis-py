@@ -12,7 +12,7 @@ from typing import Any, Literal
 import numpy as np
 from jsonpath_ng import JSONPath
 from jsonpath_ng.exceptions import JSONPathError
-from jsonpath_ng.ext import parse
+from jsonpath_ng.ext.parser import parse
 
 from fakeredis import _msgs as msgs
 from fakeredis._helpers import SimpleError

@@ -8,6 +8,7 @@ import valkey
 
 from fakeredis._typing import ClientType
 from test import testtools
+from test.conftest import ServerDetails
 
 
 @testtools.run_test_if_redispy_ver("gte", "5.1")
@@ -247,6 +248,50 @@ def test_spop(r: ClientType):
     assert r.spop("foo") is None
 
 
+def test_spop_count(r: ClientType):
+    members = {f"member{i}".encode() for i in range(10)}
+    r.sadd("foo", *members)
+    assert r.spop("foo", 0) == []
+    popped = r.spop("foo", 4)
+    assert len(set(popped)) == 4
+    assert set(popped) <= members
+    assert set(r.smembers("foo")) == members - set(popped)
+    # A count above the cardinality pops everything, and removes the key.
+    assert set(r.spop("foo", 100)) == members - set(popped)
+    assert r.exists("foo") == 0
+    assert r.spop("foo", 3) == []
+
+
+def test_spop_and_srandmember_follow_other_writes(r: ClientType):
+    """Random picks only ever come from the current members, whatever changed the set in between."""
+    r.sadd("foo", "a", "b", "c", "d")
+    assert r.srandmember("foo") in {b"a", b"b", b"c", b"d"}
+    r.srem("foo", "a", "b")
+    assert set(r.srandmember("foo", 10)) == {b"c", b"d"}
+    r.sadd("foo", "e", "e", "c")
+    assert sorted(r.srandmember("foo", 10)) == [b"c", b"d", b"e"]
+    popped = r.spop("foo")
+    left = {b"c", b"d", b"e"} - {popped}
+    assert set(r.srandmember("foo", 10)) == left
+    r.smove("foo", "bar", left.pop())
+    assert set(r.srandmember("foo", 10)) == left
+    r.sunionstore("foo", "foo", "bar")
+    assert set(r.srandmember("foo", 10)) == set(r.smembers("foo"))
+    assert {r.spop("foo"), r.spop("foo")} == {b"c", b"d", b"e"} - {popped}
+    assert r.spop("foo") is None
+    assert r.srandmember("foo") is None
+
+
+def test_srandmember_negative_count(r: ClientType):
+    """A negative count allows repeats, so it can return more elements than the set holds."""
+    assert r.srandmember("foo", -3) == []
+    r.sadd("foo", "member1", "member2")
+    res = r.srandmember("foo", -5)
+    assert len(res) == 5
+    assert set(res) <= {b"member1", b"member2"}
+    assert r.scard("foo") == 2
+
+
 def test_spop_wrong_type(r: ClientType):
     r.zadd("foo", {"member": 1})
     with pytest.raises(Exception) as ctx:
@@ -404,6 +449,9 @@ def test_sintercard_key_doesnt_exist(r: ClientType):
     assert r.sintercard(1, ["foo"]) == 2
     assert r.sintercard(1, ["foo"], limit=1) == 1
     assert r.sintercard(3, ["foo", "bar", "ddd"]) == 0
+    assert r.sintercard(1, ["ddd"]) == 0
+    assert r.sintercard(2, ["ddd", "foo"]) == 0
+    assert r.sintercard(3, ["foo", "ddd", "bar"], limit=1) == 0
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
@@ -420,7 +468,7 @@ def test_sintercard_bytes_keys(r: ClientType):
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
-def test_sintercard_negative_limit(r: ClientType, real_server_details):
+def test_sintercard_negative_limit(r: ClientType, real_server_details: ServerDetails):
     r.sadd("foo", "member1", "member2")
     r.sadd("bar", "member2", "member3")
     with pytest.raises(Exception) as ctx:
@@ -468,6 +516,18 @@ def test_pfadd(r: ClientType):
     assert r.pfcount(key) == 7
 
 
+# Dragonfly rejects PFADD without elements: "wrong number of arguments for 'pfadd' command"
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_pfadd_without_elements_creates_empty_hll(r: ClientType):
+    key = "hll-pfadd-empty"
+    assert r.pfadd(key) == 1
+    assert r.exists(key) == 1
+    assert r.pfcount(key) == 0
+    # The key exists now, so another PFADD without elements alters nothing
+    assert r.pfadd(key) == 0
+    assert r.exists(key) == 1
+
+
 def test_pfcount(r: ClientType):
     key1 = "hll-pfcount01"
     key2 = "hll-pfcount02"
@@ -493,6 +553,39 @@ def test_pfmerge(r: ClientType):
     assert r.pfadd(key2, "a", "b", "c", "foo") == 1
     assert r.pfmerge(key3, key1, key2)
     assert r.pfcount(key3) == 6
+
+
+def test_pfmerge_creates_empty_destination(r: ClientType):
+    assert r.pfmerge("hll-dest", "hll-missing") is True
+    assert r.exists("hll-dest") == 1
+    assert r.pfcount("hll-dest") == 0
+    assert r.pfmerge("hll-no-sources") is True
+    assert r.exists("hll-no-sources") == 1
+
+
+def test_pfmerge_includes_destination(r: ClientType):
+    r.pfadd("hll-dest", "a", "b")
+    r.expire("hll-dest", 100)
+    r.pfadd("hll-src", "b", "c")
+    assert r.pfmerge("hll-dest", "hll-src") is True
+    assert r.pfcount("hll-dest") == 3
+    assert 0 < r.ttl("hll-dest") <= 100
+
+
+def test_hyperloglog_is_not_a_set(r: ClientType):
+    r.pfadd("hll", "a")
+    r.sadd("set", "a")
+    assert r.type("hll") == b"string"
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="WRONGTYPE"):
+        r.sadd("hll", "b")
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="WRONGTYPE"):
+        r.smembers("hll")
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="WRONGTYPE"):
+        r.pfadd("set", "b")
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="WRONGTYPE"):
+        r.pfcount("set")
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="WRONGTYPE"):
+        r.pfmerge("hll", "set")
 
 
 @pytest.mark.slow
@@ -532,7 +625,7 @@ def test_psetex_expire_value_using_timedelta(r: ClientType):
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
-def test_sintercard_numkeys_not_positive(r: ClientType, real_server_details):
+def test_sintercard_numkeys_not_positive(r: ClientType, real_server_details: ServerDetails):
     r.sadd("foo", "member1")
     is_dragonfly = real_server_details.server_type == "dragonfly"
     for numkeys in (0, -1):
@@ -547,7 +640,7 @@ def test_sintercard_numkeys_not_positive(r: ClientType, real_server_details):
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
-def test_sintercard_numkeys_greater_than_keys(r: ClientType, real_server_details):
+def test_sintercard_numkeys_greater_than_keys(r: ClientType, real_server_details: ServerDetails):
     r.sadd("foo", "member1")
     # Dragonfly reports a numkeys that overruns the key list as a plain syntax error.
     expected = (
@@ -560,7 +653,7 @@ def test_sintercard_numkeys_greater_than_keys(r: ClientType, real_server_details
     assert isinstance(ctx.value, (redis.ResponseError, valkey.ResponseError))
 
 
-def test_spop_negative_count(r: ClientType, real_server_details):
+def test_spop_negative_count(r: ClientType, real_server_details: ServerDetails):
     r.sadd("foo", "member1")
     # Dragonfly fails while decoding the count, so it gives the generic integer error.
     expected = (
@@ -633,3 +726,54 @@ def test_setop_card_errors(r: ClientType, command: str):
     for keys in (("s1", "str"), ("str", "s1"), ("missing", "str")):
         with pytest.raises(redis.ResponseError, match="WRONGTYPE"):
             r.execute_command(command, 2, *keys)
+
+
+def _srandmember_error(r: ClientType, *args) -> str:
+    with pytest.raises(testtools.RESPONSE_ERRORS) as ctx:
+        testtools.raw_command(r, "SRANDMEMBER", *args)
+    return str(ctx.value)
+
+
+def test_srandmember_missing_key(r: ClientType):
+    assert r.srandmember("missing") is None
+    assert r.srandmember("missing", 2) == []
+    assert r.srandmember("missing", 0) == []
+
+
+def test_srandmember_extra_arguments(r: ClientType, real_server_details: ServerDetails):
+    r.sadd("s", "m")
+    server_type = real_server_details.server_type
+    too_many = "wrong number of arguments for 'srandmember' command" if server_type == "kividb" else "syntax error"
+    for key in ("s", "missing"):
+        assert _srandmember_error(r, key, "1", "extra") == too_many
+        # Dragonfly parses the count first, the others count the arguments first
+        expected = "value is not an integer or out of range" if server_type == "dragonfly" else too_many
+        assert _srandmember_error(r, key, "notanint", "extra") == expected
+
+
+def test_srandmember_count_out_of_range(r: ClientType, real_server_details: ServerDetails):
+    # Every count here is refused before the reply is built: an accepted negative
+    # count this large would make a real server send that many members.
+    r.sadd("s", "m")
+    server_type = real_server_details.server_type
+    long_min = {
+        "dragonfly": "value is not an integer or out of range",
+        "kividb": "value is out of range",
+    }.get(server_type, "value is out of range, value must between -9223372036854775807 and 9223372036854775807")
+    for key in ("s", "missing"):
+        assert _srandmember_error(r, key, "9223372036854775808") == "value is not an integer or out of range"
+        assert _srandmember_error(r, key, "-9223372036854775808") == long_min
+
+
+def test_srandmember_dragonfly_count_is_32_bit(r: ClientType, real_server_details: ServerDetails):
+    r.sadd("s", "m")
+    if real_server_details.server_type == "dragonfly":
+        assert _srandmember_error(r, "s", "2147483648") == "value is not an integer or out of range"
+    else:  # a positive count is capped at the size of the set
+        assert list(r.srandmember("s", 2147483648)) == [b"m"]
+
+
+def test_srandmember_arguments_checked_before_type(r: ClientType):
+    r.set("str", "v")
+    assert _srandmember_error(r, "str", "notanint") == "value is not an integer or out of range"
+    assert _srandmember_error(r, "str", "1").startswith("WRONGTYPE")

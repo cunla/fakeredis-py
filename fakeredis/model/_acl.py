@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
-from typing import Any
 
 from fakeredis import _msgs as msgs
 
 from .._helpers import SimpleError, current_time
-from ._command_info import get_command_info, get_commands_by_category
+from ._client_info import ClientInfo
+from ._command_info import CommandInfo, get_command_info, get_commands_by_category
 
 
 class Selector:
@@ -67,7 +67,7 @@ class UserAccessControlList:
         self._selectors.clear()
 
     @staticmethod
-    def _get_command_info(fields: list[bytes]) -> list[Any] | None:
+    def _get_command_info(fields: list[bytes]) -> CommandInfo | None:
         command = fields[0].lower()
         command_info = get_command_info(command)
         if not command_info and len(fields) > 1:
@@ -75,26 +75,38 @@ class UserAccessControlList:
             command_info = get_command_info(command)
         return command_info
 
-    def command_allowed(self, command_info: list[Any] | None, fields: list[bytes]) -> bool:
+    def unrestricted(self) -> bool:
+        """Whether no rule of this user can refuse a command: every command is granted and none is revoked, on every
+        key and every channel. This is what the default user looks like, so it lets the per-command check skip the
+        command lookup and the pattern matching.
+        """
+        return (
+            self._commands.get(b"@all", False)
+            and b"*" in self._key_patterns
+            and b"*" in self._channel_patterns
+            and all(self._commands.values())
+        )
+
+    def command_allowed(self, command_info: CommandInfo | None, fields: list[bytes]) -> bool:
         res = fields[0].lower() == b"auth" or self._commands.get(fields[0].lower(), False)
         res = res or self._commands.get(b"@all", False)
         if not command_info:
             return res
-        for category in command_info[6]:
+        for category in command_info.acl_categories:
             res = res or self._commands.get(category, False)
         return res
 
-    def _get_keys(self, command_info: list[Any] | None, fields: list[bytes]) -> list[bytes]:
+    def _get_keys(self, command_info: CommandInfo | None, fields: list[bytes]) -> list[bytes]:
         if not command_info:
             return []
-        first_key, last_key, step = command_info[3:6]
+        first_key, last_key, step = command_info.first_key, command_info.last_key, command_info.step
         if first_key == 0:
             return []
         last_key = (last_key + 1) if last_key >= 0 else last_key
         step = step + 1
         return fields[first_key : last_key + 1 : step]
 
-    def keys_not_allowed(self, command_info: list[Any] | None, fields: list[bytes]) -> list[bytes]:
+    def keys_not_allowed(self, command_info: CommandInfo | None, fields: list[bytes]) -> list[bytes]:
         if len(self._key_patterns) == 0:
             return []
         keys = self._get_keys(command_info, fields)
@@ -103,7 +115,7 @@ class UserAccessControlList:
             res = res.union(fnmatch.filter(keys, pat))
         return list(set(keys) - res)
 
-    def channels_not_allowed(self, command_info: list[Any] | None, fields: list[bytes]) -> list[bytes]:
+    def channels_not_allowed(self, command_info: CommandInfo | None, fields: list[bytes]) -> list[bytes]:
         if len(self._channel_patterns) == 0:
             return []
         channels = fields[1:2]
@@ -346,7 +358,11 @@ class AccessControlList:
         )
         self._log.append(entry)
 
-    def validate_command(self, username: bytes, client_info: bytes, fields: list[bytes]) -> None:
+    def validate_command(self, username: bytes, client_info: ClientInfo, fields: list[bytes]) -> None:
+        """Raise if `username` may not run the command in `fields`.
+
+        `client_info` is only rendered when a denial is logged: doing it for every command costs more than the check.
+        """
         if username not in self._user_acl:
             return
         if fields and fields[0].lower() == b"auth":
@@ -355,18 +371,20 @@ class AccessControlList:
         user_acl = self._user_acl[username]
         if not user_acl.enabled:
             raise SimpleError("User disabled")
+        if user_acl.unrestricted():
+            return
         command_info = UserAccessControlList._get_command_info(fields)
         if command_info is None:
             return
         if not user_acl.command_allowed(command_info, fields):
-            self.add_log_record(b"command", b"toplevel", fields[0], username, client_info)
+            self.add_log_record(b"command", b"toplevel", fields[0], username, client_info.as_bytes())
             raise SimpleError(msgs.NO_PERMISSION_ERROR.format(username.decode(), fields[0].lower().decode()))
         keys_not_allowed = user_acl.keys_not_allowed(command_info, fields)
         if len(keys_not_allowed) > 0:
-            self.add_log_record(b"key", b"toplevel", keys_not_allowed[0], username, client_info)
+            self.add_log_record(b"key", b"toplevel", keys_not_allowed[0], username, client_info.as_bytes())
             raise SimpleError(msgs.NO_PERMISSION_KEY_ERROR)
-        if b"@pubsub" in command_info[6]:
+        if b"@pubsub" in command_info.acl_categories:
             channels_not_allowed = user_acl.channels_not_allowed(command_info, fields)
             if len(channels_not_allowed) > 0:
-                self.add_log_record(b"channel", b"toplevel", channels_not_allowed[0], username, client_info)
+                self.add_log_record(b"channel", b"toplevel", channels_not_allowed[0], username, client_info.as_bytes())
                 raise SimpleError(msgs.NO_PERMISSION_CHANNEL_ERROR)

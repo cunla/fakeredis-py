@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import Any, Callable
 
 from fakeredis import _msgs as msgs
@@ -16,6 +17,8 @@ from fakeredis._helpers import (
     fix_range_string,
 )
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
+
+_BITFIELD_RO_MSG = "ERR BITFIELD_RO only supports the GET subcommand"
 
 
 class BitfieldEncoding:
@@ -263,7 +266,14 @@ class BitmapCommandsMixin(CommandsMixinBase):
         return new_value if value is None else ans
 
     @command(name="bitfield", fixed=(Key(bytes),), repeat=(bytes,))
-    def bitfield(self, key: CommandItem, *args: bytes) -> list[int | None] | None:
+    def bitfield(self, key: CommandItem, *args: bytes) -> list[int | None]:
+        return self._bitfield(key, args)
+
+    @command(name="BITFIELD_RO", fixed=(Key(bytes),), repeat=(bytes,))
+    def bitfield_ro(self, key: CommandItem, *args: bytes) -> list[int | None]:
+        return self._bitfield(key, args, read_only=True)
+
+    def _bitfield(self, key: CommandItem, args: Sequence[bytes], read_only: bool = False) -> list[int | None]:
         overflow = b"WRAP"
         results: list[int | None] = []
         i = 0
@@ -278,6 +288,8 @@ class BitmapCommandsMixin(CommandsMixinBase):
                 offset = BitOffset.decode_offset(args[i + 2], encoding.size)
                 results.append(self._bitfield_get(key, encoding, offset))
                 i += 3
+            elif read_only and (casematch(args[i], b"set") or casematch(args[i], b"incrby")) and i + 3 < len(args):
+                raise SimpleError(_BITFIELD_RO_MSG)
             elif casematch(args[i], b"set") and i + 3 < len(args):
                 encoding = BitfieldEncoding(args[i + 1])
                 old_value = self._bitfield_set(

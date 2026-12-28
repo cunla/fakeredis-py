@@ -7,25 +7,141 @@ tags:
 toc_depth: 2
 ---
 
-## v2.40.0 - 2026-10-04
+
+## v2.42.1
 
 ### 🚀 Features
 
+- feat(generic): implement `TOUCH` and `WAIT`. `WAIT` answers 0 at once, since there are never any replicas
+- feat(server): implement `CONFIG GET`. `CONFIG GET` reports the defaults of the server type and version, and what
+  `CONFIG SET` changed
+- feat(bitmap): implement `BITFIELD_RO`
+- feat(scripting): implement `EVAL_RO`
+- feat(scripting): Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
+
+### 🐛 Bug Fixes
+
+- fix: `SINTERCARD` returns 0 when any key is missing, instead of `WRONGTYPE` when the missing key is the first one
+- fix: `JSON.ARRINDEX` finds the last element of an array, and handles negative and out-of-range bounds as Redis does
+- fix: `JSON.SET` and `JSON.MSET` on a missing key with a path other than the root fail with `new objects must be created at the root`, instead of answering `OK` and storing nothing
+- fix: `CLIENT LIST TYPE` lists the clients of that type instead of raising `IndexError`, and invalid types and IDs get the error Redis answers
+- fix: `HSET`, `MSET` and other commands with an incomplete field-value pair fail with `wrong number of arguments for 'hset' command`, instead of `Wrong number of args calling Redis command from script`
+- fix: `GEORADIUS` and `GEORADIUSBYMEMBER` refuse `STORE`/`STOREDIST` along with `WITHDIST`, `WITHHASH` or `WITHCOORD`
+- fix: in Lua scripts, `cjson.encode({})` is `{}` instead of `[]`
+- fix: a Lua script reading a global that does not exist fails with `Script attempted to access nonexistent global variable`, instead of getting `nil`
+- fix: `XREAD` with `+` as the ID returns the last entry of the stream (#673)
+- fix: array commands (`AR*`) refuse negative and malformed indexes with `invalid array index`, even on a missing key, and accept every index up to 2^64-2
+- fix: `ARGETRANGE` refuses ranges longer than 1,000,000 items
+- fix: `ARSCAN` and `ARGREP` refuse a `LIMIT` that is not positive, and check their options on a missing key too
+- fix: `AROP ... AND` of three or more values no longer restarts from a later one, and `AND`/`OR`/`XOR` ignore values that are not numbers and keep large integers exact
+- fix: `AROP ... SUM`/`MIN`/`MAX` no longer raise a Python exception on `inf` and `nan`, and compute with the precision of Redis
+- fix: `AROP` checks its operation and arguments on a missing key too, where `USED` and `MATCH` return 0
+- fix: the insert cursor wraps around with the ring in `ARRING`, so `ARNEXT` and `ARINSERT` go on from the right index
+- fix: `ARRING` with another ring size keeps the latest items, in order, instead of the ones at the lowest indexes
+- fix: `ARLASTITEMS` walks back over the indexes from the last insert as Redis does, returns nothing for a count of 0 or less, and checks its options
+- fix: `ARGREP ... GLOB` supports negated sets such as `[^a]` and escapes, `*` matches newlines, and `NOCASE` is about ASCII letters only
+- fix: `ARGREP ... RE` matches a newline with `.`, and an invalid regular expression is a Redis error instead of a Python exception
+- fix: `ARINFO` refuses options other than `FULL`, and counts the slices of the array
+- fix: `TOPK.ADD` and `TOPK.INCRBY` no longer list an item twice when it is added again before the list is full
+- fix: `TOPK.*` commands handle colliding items as Redis does: an item that empties a bucket takes it over, equal counts
+  expel the listed item, and `TOPK.COUNT`, `TOPK.QUERY` and `TOPK.LIST` agree with Redis on items that lost their buckets
+- fix: TopK rows hash independently, so items no longer collide in every row at widths that are a power of two
+- fix: TopK commands no longer reseed or advance Python's global `random` generator
+- fix: the data of a client created without `server`, `host` or `path` is freed with the client, instead of staying in
+  memory until the process exits
+- perf: `ZPOPMIN` and `ZPOPMAX` take time in proportion to the count, instead of copying the whole sorted set
+- perf: `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` only visit the indexes they are asked for
+
+## v2.42.0 - 2026-12-21
+
+### 🚀 Features
+
+- feat: `INFO` command (server, clients, persistence, replication, cluster and keyspace sections) #654
+
+### 🐛 Bug Fixes
+
+- fix: clients created with `health_check_interval` no longer fail to connect with
+  `Bad response from PING health check`, or hang when `retry_on_error` is set. This affected sync clients on redis-py
+  8.2, `FakeAsyncRedis` on redis-py 5.0+ and `FakeAsyncValkey` (#658)
+- fix: GEO member scores are base32 strings instead of the integer geohash, and WITHHASH is dropped
+- fix: `COMMAND` no longer lists the subcommands of `COMMAND`, `FUNCTION`, `PUBSUB` and `SCRIPT` twice, nor those
+  fakeredis does not implement (`COMMAND DOCS`, `SCRIPT KILL`, …)
+- fix: `JSON.GET key` without a path returns the whole document instead of `{}`, as Redis does (#667)
+- fix: on Redis 8.12+, a library that registers the same function name twice (in any case) loads, and the last
+  registration wins, instead of failing with `Function already exists in the library`
+- fix: `PFADD key` without elements creates an empty HyperLogLog, and `PFMERGE` creates its destination when every
+  source is missing, as Redis does (#670)
+- fix: `ZRANGESTORE ... WITHSCORES` and `ZRANGE ... BYLEX WITHSCORES` fail with Redis' syntax errors instead of a
+  Python `TypeError`, storing the range, or returning members without scores (#662)
+
+### 🧰 Maintenance
+
+- refactor: `commands.json` names the fields of each command (`arity`, `flags`, `first_key`, …) instead of listing them
+  by position, and lists a command's subcommands by name
+- test: run CI against Redis 8.12 and redis-py 8.2.1
+- docs: benchmark performance per data type, and compare with Valkey
+- docs: add `AGENTS.md` for coding agents
+
+## v2.41.0 - 2026-11-23
+
+### 🚀 Features
+
+- feat(geo): `GEOSEARCH`/`GEOSEARCHSTORE` support `BYBOX`
+- feat(streams): `XREAD`/`XREADGROUP` support `MAXCOUNT` and `MAXSIZE` (Redis 8.10)
+
+### 🐛 Bug Fixes
+
+- fix: support redis-py 8.2: client creation no longer crashes or emits deprecation warnings, and `FakeAsyncRedis` sends
+  commands again (#636)
+- fix: `EXPIRE`/`PEXPIRE`/`EXPIREAT` reject expire times that overflow a 64-bit ms timestamp, like Redis (#646)
+- fix(json): `JSON.DEL` on array index/slice paths no longer deletes extra elements or over-counts (#645)
+- fix(geo): `GEOSEARCH`/`GEOSEARCHSTORE` validate their options and return Redis' errors
+- fix(streams): blocking `XREADGROUP` returns already-available entries, and with `COUNT` waits for new ones instead of
+  returning at once
+- fix(streams): `XREADGROUP` with `COUNT` ≤ 0 reads everything, like Redis and Valkey
+- fix(streams): on Valkey 9.1.4+, `XINFO GROUPS` reports lag for emptied or over-trimmed streams like Valkey/Redis 7.4
+- fix(transactions): on Valkey 9.2, `EXEC` outside `MULTI` with arguments and invalid `IFEQ`/`IFNE`/`NX`/`XX` conditions
+  fail like Valkey; valid conditions are not supported yet (#649)
+
+### 🧰 Maintenance
+
+- test: run CI against redis-py 8.2.0
+
+## v2.40.0 - 2026-10-15
+
+### 🚀 Features
+
+- feat: implement `HIMPORT PREPARE`/`SET`/`DISCARD`/`DISCARDALL` (Redis 8.10) (#599)
 - feat(json): implement `JSON.NUMPOWBY` (#602)
+- feat: implement `DIGEST` and `DELEX` (Redis 8.4); digests need the new `digest` extra,
+  `pip install "fakeredis[digest]"` (#600, #601)
+
+### 🧰 Maintenance
+
+- perf: lower per-command and client-construction overhead (#612, #613)
+- perf: expire keys and hash fields through a heap instead of scanning (#606)
+- perf: faster `SPOP`/`SRANDMEMBER`, `SCAN`-family iteration, stream range reads with `COUNT`, large replies and Lua
+  table conversion (#605, #610, #611, #614, #615)
+- test: run CI against Python 3.15
+- docs: document `TcpFakeServer` in the README
+- chore: update dependencies
 
 ## v2.39.0 - 2026-10-01
 
 ### 🚀 Features
 
-- feat: support Redis 8.10 commands `LMOVEM`, `BLMOVEM`, `SUNIONCARD`, `SDIFFCARD`, `TS.QUERYLABELS`, `TS.NRANGE`, `TS.NREVRANGE` and `TS.READ` (#597)
+- feat: support Redis 8.10 commands `LMOVEM`, `BLMOVEM`, `SUNIONCARD`, `SDIFFCARD`, `TS.QUERYLABELS`, `TS.NRANGE`,
+  `TS.NREVRANGE` and `TS.READ` (#597)
 - feat(kividb): add the `kividb` server type, matching KiviDB 1.0.4's command surface (#570, #571)
 - feat(streams): `XADD`/`XTRIM` accept the `KEEPREF`/`DELREF`/`ACKED` reference policies (#583)
 
 ### 🐛 Bug Fixes
 
-- fix: `MOVE`/`SMOVE` invalidate `WATCH` like Redis, add `SORT_RO`, sort unsorted `SORT` results in scripts/`STORE`, and fix `ZSCAN` while deleting (#595)
+- fix: `MOVE`/`SMOVE` invalidate `WATCH` like Redis, add `SORT_RO`, sort unsorted `SORT` results in scripts/`STORE`, and
+  fix `ZSCAN` while deleting (#595)
 - fix(bitmap): `BITOP` pads shorter operands and treats missing keys as empty (#593)
-- fix(geo): `*BYMEMBER`/`FROMMEMBER` searches on a missing member return Redis'/Valkey 9's error instead of crashing (#594)
+- fix(geo): `*BYMEMBER`/`FROMMEMBER` searches on a missing member return Redis'/Valkey 9's error instead of crashing
+  (#594)
 - fix(valkey): `from_url` works for `FakeValkey`, `FakeStrictValkey` and `FakeAsyncValkey` (#591)
 - fix(streams): approximate (`~`) trimming drops whole nodes and `XADD`/`XTRIM` options use Redis' errors (#583)
 - fix(streams): `XADD` never reuses deleted IDs and rejects invalid IDs like Redis (#583)
@@ -42,7 +158,8 @@ toc_depth: 2
 ### 🧰 Maintenance
 
 - perf: cache glob patterns, skip empty TTL scans, and stop polling in `get_message(timeout=...)` (#577)
-- refactor: layer internals into `fakeredis/_core`, `fakeredis/_clients` and `fakeredis/_socket` packages (#589, #590, #592)
+- refactor: layer internals into `fakeredis/_core`, `fakeredis/_clients` and `fakeredis/_socket` packages (#589, #590,
+  #592)
 - test: run CI against Redis 8.10 and a real KiviDB (#570, #597)
 - test: drop stale TODOs and narrow Dragonfly zset test skips (#596)
 - test: drop `from __future__ import annotations` from test files (#586)
@@ -82,8 +199,7 @@ toc_depth: 2
 - fix: `XCLAIM`/`XAUTOCLAIM` now move an entry's pending count to the claiming consumer instead of
   leaving it on the previous owner, so a later `XACK` no longer drives that count negative (#548)
 - fix: `XACK` no longer raises a raw Python `KeyError` when a pending entry has no live consumer, and
-  `XGROUP DELCONSUMER` now removes the entries that consumer owned, returning how many it dropped
-  (#549)
+  `XGROUP DELCONSUMER` now removes the entries that consumer owned, returning how many it dropped (#549)
 - fix: `XCLAIM` now honours `RETRYCOUNT`, and `XCLAIM`/`XAUTOCLAIM` honour `JUSTID`, when updating an
   entry's delivery counter. `RETRYCOUNT` takes precedence over `JUSTID`, and a negative `RETRYCOUNT`
   means "not given" (#544)
@@ -94,8 +210,7 @@ toc_depth: 2
   list is exhausted (#547)
 - fix: `SMOVE` no longer raises `WRONGTYPE` for a wrongly typed destination when the source key is
   missing, `BITCOUNT` reports the syntax error before decoding its range arguments on a pre-7.0
-  server, and `GEORADIUS` returns an unsorted reply in geohash order rather than insertion order
-  (#553)
+  server, and `GEORADIUS` returns an unsorted reply in geohash order rather than insertion order (#553)
 - fix: reap `TcpFakeServer` handler threads when a client disconnects (#541)
 
 ### 🧰 Maintenance
@@ -112,7 +227,8 @@ toc_depth: 2
 
 - fix: honor the `FILTER-EF` (max filtering effort) option in `VSIM` — the value was previously parsed but ignored, so a
   low `FILTER-EF` could return filter matches that real Redis skips
-- fix: `ZPOPMIN`/`ZPOPMAX` in RESP3 now return a flat `[member, score]` pair when no count is given (an array of pairs is
+- fix: `ZPOPMIN`/`ZPOPMAX` in RESP3 now return a flat `[member, score]` pair when no count is given (an array of pairs
+  is
   only returned when an explicit count is passed), matching real Redis
 - fix: `ZPOPMIN`/`ZPOPMAX` now reject a negative count with `value is out of range, must be positive`
 - fix: `ZPOPMIN`/`ZPOPMAX`/`BZPOPMIN`/`BZPOPMAX`/`ZMPOP`/`BZMPOP` now delete the sorted set key once its last member is
@@ -141,8 +257,8 @@ toc_depth: 2
   not actually suspend command processing; the client-side caching commands (`CLIENT TRACKING`, `CLIENT TRACKINGINFO`,
   `CLIENT CACHING`, `CLIENT GETREDIR`) remain unsupported
 - feat: support `INCREX` command (redis 8.8) (#520)
-- feat: support `FPHA` argument in `JSON.SET` to force homogeneous numeric arrays to a floating-point type (redis 8.8) (
-  #523)
+- feat: support `FPHA` argument in `JSON.SET` to force homogeneous numeric arrays to a floating-point type (redis 8.8)
+  (#523)
 - feat: support hash field subkey notifications (redis 8.8) (#525)
 - feat: support multiple aggregators in `TS.RANGE`/`TS.REVRANGE`/`TS.MRANGE`/`TS.MREVRANGE` (redis 8.8) (#524)
 - feat: support `COUNT` aggregator in `ZUNION`/`ZINTER`/`ZUNIONSTORE`/`ZINTERSTORE` (redis 8.8) (#522)
@@ -202,8 +318,8 @@ toc_depth: 2
 - feat(lua): add server global alias for Valkey @przemub (#480)
 - feat(streams): implement `XACKDEL`, `XDELEX`, `XIDMPRECORD`, `XNACK` commands (#484)
 - feat: add `VISMEMBER` command to check element existence in vector set
-- feat: implement array commands (`ARSET`, `ARGET`, `ARLEN`, `ARGETRANGE`, `ARINSERT`, `ARDEL`, etc.) for Redis 8.8 (
-  #487)
+- feat: implement array commands (`ARSET`, `ARGET`, `ARLEN`, `ARGETRANGE`, `ARINSERT`, `ARDEL`, etc.) for Redis 8.8
+  (#487)
 
 ### 🐛 Bug Fixes
 
@@ -444,7 +560,7 @@ toc_depth: 2
 ### 🚀 Features
 
 - ACL commands support #338
-    - `ACL LOAD`, `ACL SAVE`, `ACL LIST`, `ACL USERS`, `ACL GETUSER`, `ACL SETUSER`, `ACL DELUSER`, `ACL CAT`,
+  - `ACL LOAD`, `ACL SAVE`, `ACL LIST`, `ACL USERS`, `ACL GETUSER`, `ACL SETUSER`, `ACL DELUSER`, `ACL CAT`,
       `ACL LOG`, `ACL HELP`, `ACL WHOAMI`, `ACL GENPASS`, `ACL AUTH`, `ACL LOG_RESET`, `ACL LOG_COUNT`, `ACL LOG_GET`,
       `ACL LOG_HELP`, `ACL LOG_RESET`, `ACL LOG_COUNT`, `ACL LOG_GET`, `ACL LOG_HELP`
 - Add support disable_decoding in async read_response #349
@@ -495,7 +611,7 @@ toc_depth: 2
 ### 🚀 Features
 
 - Implement support for hash expiration related commands @j00bar #328
-    - `HEXPIRE`, `HEXPIREAT`, `HEXPIRETIME`, `HPERSIST`, `HPEXPIRE`, `HPEXPIREAT`, `HPEXPIRETIME`, `HPTTL`, `HTTL`,
+  - `HEXPIRE`, `HEXPIREAT`, `HEXPIRETIME`, `HPERSIST`, `HPEXPIRE`, `HPEXPIREAT`, `HPEXPIRETIME`, `HPTTL`, `HTTL`,
 - Implement support for `SORT_RO` #325, `EXPIRETIME` #323, and `PEXPIRETIME` #324
 - Support for creating a tcp server listening to multiple clients
 - Testing against valkey 8.0 #333
@@ -736,14 +852,14 @@ We'd like to thank all the contributors who worked on this release!
 ### 🚀 Features
 
 - Implemented support for various stream groups commands:
-    - `XGROUP CREATE` #161, `XGROUP DESTROY` #164, `XGROUP SETID` #165, `XGROUP DELCONSUMER` #162,
+  - `XGROUP CREATE` #161, `XGROUP DESTROY` #164, `XGROUP SETID` #165, `XGROUP DELCONSUMER` #162,
       `XGROUP CREATECONSUMER` #163, `XINFO GROUPS` #168, `XINFO CONSUMERS` #168, `XINFO STREAM` #169, `XREADGROUP` #171,
       `XACK` #157, `XPENDING` #170, `XCLAIM` #159, `XAUTOCLAIM` #158
 - Implemented sorted set commands:
-    - `ZRANDMEMBER` #192, `ZDIFF` #187, `ZINTER` #189, `ZUNION` #194, `ZDIFFSTORE` #188,
+  - `ZRANDMEMBER` #192, `ZDIFF` #187, `ZINTER` #189, `ZUNION` #194, `ZDIFFSTORE` #188,
       `ZINTERCARD` #190, `ZRANGESTORE` #193
 - Implemented list commands:
-    - `BLMOVE` #182,
+  - `BLMOVE` #182,
 
 ### 🧰 Maintenance
 
@@ -922,9 +1038,9 @@ We'd like to thank all the contributors who worked on this release!
 ### 🧰 Maintenance
 
 - Start skeleton for streams commands in `streams_mixin.py` and `test_streams_commands.py`
-- Start migrating documentation to https://fakeredis.readthedocs.io/
+- Start migrating documentation to <https://fakeredis.readthedocs.io/>
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v2.5.0...v2.6.0
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v2.5.0...v2.6.0>
 
 ## v2.5.0 - 2023-01-21
 
@@ -947,7 +1063,7 @@ We'd like to thank all the contributors who worked on this release!
 
 @Meemaw, @Pichlerdom
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v2.4.0...v2.5.0
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v2.4.0...v2.5.0>
 
 ## v2.4.0 - 2022-12-24
 
@@ -959,7 +1075,7 @@ We'd like to thank all the contributors who worked on this release!
 
 - Fix a bug the checking type in scan\_iter (#109)
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v2.3.0...v2.4.0
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v2.3.0...v2.4.0>
 
 ## v2.3.0 - 2022-12-15
 
@@ -974,7 +1090,7 @@ We'd like to thank all the contributors who worked on this release!
 
 - ZADD with XX \& GT allows updates with lower scores (#105)
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v2.2.0...v2.3.0
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v2.2.0...v2.3.0>
 
 ## v2.2.0 - 2022-12-04
 
@@ -988,7 +1104,7 @@ We'd like to thank all the contributors who worked on this release!
 - Implement script to create issues for missing commands
 - Remove checking for deprecated redis-py versions in tests
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v2.1.0...v2.2.0
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v2.1.0...v2.2.0>
 
 ## v2.1.0 - 2022-11-28
 
@@ -1012,7 +1128,7 @@ We'd like to thank all the contributors who worked on this release!
 
 @hyeongguen-song, @the-wondersmith
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v2.0.0...v2.1.0
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v2.0.0...v2.1.0>
 
 ## v2.0.0 - 2022-11-18
 
@@ -1031,141 +1147,141 @@ We'd like to thank all the contributors who worked on this release!
 - Use release-drafter
 - Update GitHub workflows
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v1.10.1...v2.0.0
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v1.10.1...v2.0.0>
 
 ## v1.10.1 - 2022-11-08
 
 #### What's Changed
 
-* Implement support for `zmscore` by @the-wondersmith in #67
+- Implement support for `zmscore` by @the-wondersmith in #67
 
 #### New Contributors
 
-* @the-wondersmith made their first contribution in #67
+- @the-wondersmith made their first contribution in #67
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v1.10.0...v1.10.1
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v1.10.0...v1.10.1>
 
 ## v1.10.0 - 2022-10-24
 
 #### What's Changed
 
-* implement `GETDEL` and `SINTERCARD` support in #57
-* Test get float-type behavior in #59
-* Implement `BZPOPMIN`/`BZPOPMAX` support in #60
+- implement `GETDEL` and `SINTERCARD` support in #57
+- Test get float-type behavior in #59
+- Implement `BZPOPMIN`/`BZPOPMAX` support in #60
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v1.9.4...v1.10.0
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v1.9.4...v1.10.0>
 
 ## v1.9.4 - 2022-10-15
 
 ### What's Changed
 
-* Separate LUA support to a different file in [#55](https://github.com/cunla/fakeredis-py/pull/55)
-  **Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v1.9.3...v1.9.4
+- Separate LUA support to a different file in [#55](https://github.com/cunla/fakeredis-py/pull/55)
+  **Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v1.9.3...v1.9.4>
 
 ## v1.9.3 - 2022-09-27
 
 ### Changed
 
-* Removed python-six dependency
+- Removed python-six dependency
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v1.9.2...v1.9.3
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v1.9.2...v1.9.3>
 
 ## v1.9.2 - 2022-09-27
 
 #### What's Changed
 
-* zadd support for GT/LT in [#49](https://github.com/cunla/fakeredis-py/pull/49)
-* Remove `six` dependency in [#51](https://github.com/cunla/fakeredis-py/pull/51)
-* Add host to `conn_pool_args`  in [#51](https://github.com/cunla/fakeredis-py/pull/51)
+- zadd support for GT/LT in [#49](https://github.com/cunla/fakeredis-py/pull/49)
+- Remove `six` dependency in [#51](https://github.com/cunla/fakeredis-py/pull/51)
+- Add host to `conn_pool_args`  in [#51](https://github.com/cunla/fakeredis-py/pull/51)
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v1.9.1...v1.9.2
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v1.9.1...v1.9.2>
 
 ## v1.9.1 - 2022-09-04
 
 #### What's Changed
 
-* Zrange byscore in [#44](https://github.com/cunla/fakeredis-py/pull/44)
-* Expire options in [#46](https://github.com/cunla/fakeredis-py/pull/46)
+- Zrange byscore in [#44](https://github.com/cunla/fakeredis-py/pull/44)
+- Expire options in [#46](https://github.com/cunla/fakeredis-py/pull/46)
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v1.9.0...v1.9.1
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v1.9.0...v1.9.1>
 
 ## v1.9.0 - 2022-07-30
 
 #### What's Changed
 
-* Enable redis7 support in [#42](https://github.com/cunla/fakeredis-py/pull/42)
+- Enable redis7 support in [#42](https://github.com/cunla/fakeredis-py/pull/42)
 
-**Full Changelog**: https://github.com/cunla/fakeredis-py/compare/v1.8.2...v1.9.0
+**Full Changelog**: <https://github.com/cunla/fakeredis-py/compare/v1.8.2...v1.9.0>
 
 ## v1.8.2 - 2022-07-23
 
 #### What's Changed
 
-* Update the `publish` GitHub action to create an issue on failure by @terencehonles
+- Update the `publish` GitHub action to create an issue on failure by @terencehonles
   in [#33](https://github.com/dsoftwareinc/fakeredis-py/pull/33)
-* Add `release draft` job in [#37](https://github.com/dsoftwareinc/fakeredis-py/pull/37)
-* Fix input and output type of cursors for SCAN commands by @tohin
+- Add `release draft` job in [#37](https://github.com/dsoftwareinc/fakeredis-py/pull/37)
+- Fix input and output type of cursors for SCAN commands by @tohin
   in [#40](https://github.com/dsoftwareinc/fakeredis-py/pull/40)
-* Fix passing params in args—Fix #36 in [#41](https://github.com/dsoftwareinc/fakeredis-py/pull/41)
+- Fix passing params in args—Fix #36 in [#41](https://github.com/dsoftwareinc/fakeredis-py/pull/41)
 
 #### New Contributors
 
-* @tohin made their first contribution in [#40](https://github.com/dsoftwareinc/fakeredis-py/pull/40)
+- @tohin made their first contribution in [#40](https://github.com/dsoftwareinc/fakeredis-py/pull/40)
 
-**Full Changelog**: https://github.com/dsoftwareinc/fakeredis-py/compare/v1.8.1...v1.8.2
+**Full Changelog**: <https://github.com/dsoftwareinc/fakeredis-py/compare/v1.8.1...v1.8.2>
 
 ## v1.8.1 - 2022-06-06
 
 #### What's Changed
 
-* fix: allow redis 4.3.* by @terencehonles in [#30](https://github.com/dsoftwareinc/fakeredis-py/pull/30)
+- fix: allow redis 4.3.* by @terencehonles in [#30](https://github.com/dsoftwareinc/fakeredis-py/pull/30)
 
 #### New Contributors
 
-* @terencehonles made their first contribution in [#30](https://github.com/dsoftwareinc/fakeredis-py/pull/30)
+- @terencehonles made their first contribution in [#30](https://github.com/dsoftwareinc/fakeredis-py/pull/30)
 
-**Full Changelog**: https://github.com/dsoftwareinc/fakeredis-py/compare/v1.8...v1.8.1
+**Full Changelog**: <https://github.com/dsoftwareinc/fakeredis-py/compare/v1.8...v1.8.1>
 
 ## v1.8 - 2022-05-27
 
 #### What's Changed
 
-* Fix handling url with username and password in [#27](https://github.com/dsoftwareinc/fakeredis-py/pull/27)
-* Refactor tests in [#28](https://github.com/dsoftwareinc/fakeredis-py/pull/28)
-* 23 - Re-add dependencies lost during switch to poetry by @xkortex
+- Fix handling url with username and password in [#27](https://github.com/dsoftwareinc/fakeredis-py/pull/27)
+- Refactor tests in [#28](https://github.com/dsoftwareinc/fakeredis-py/pull/28)
+- 23 - Re-add dependencies lost during switch to poetry by @xkortex
   in [#26](https://github.com/dsoftwareinc/fakeredis-py/pull/26)
 
-**Full Changelog**: https://github.com/dsoftwareinc/fakeredis-py/compare/v1.7.6.1...v1.8
+**Full Changelog**: <https://github.com/dsoftwareinc/fakeredis-py/compare/v1.7.6.1...v1.8>
 
 ## v1.7.6 - 2022-05-24
 
 #### Added
 
-* add `IMOVE` operation by @BGroever in [#11](https://github.com/dsoftwareinc/fakeredis-py/pull/11)
-* Add `SMISMEMBER` command by @OlegZv in [#20](https://github.com/dsoftwareinc/fakeredis-py/pull/20)
+- add `IMOVE` operation by @BGroever in [#11](https://github.com/dsoftwareinc/fakeredis-py/pull/11)
+- Add `SMISMEMBER` command by @OlegZv in [#20](https://github.com/dsoftwareinc/fakeredis-py/pull/20)
 
 #### Removed
 
-* Remove Python 3.7 by @nzw0301 in [#8](https://github.com/dsoftwareinc/fakeredis-py/pull/8)
+- Remove Python 3.7 by @nzw0301 in [#8](https://github.com/dsoftwareinc/fakeredis-py/pull/8)
 
 #### What's Changed
 
-* fix: work with `redis.asyncio` by @zhongkechen in [#10](https://github.com/dsoftwareinc/fakeredis-py/pull/10)
-* Migrate to poetry in [#12](https://github.com/dsoftwareinc/fakeredis-py/pull/12)
-* Create annotation for redis4+ tests in [#14](https://github.com/dsoftwareinc/fakeredis-py/pull/14)
-* Make aioredis and lupa optional dependencies in [#16](https://github.com/dsoftwareinc/fakeredis-py/pull/16)
-* Remove aioredis requirement if redis-py 4.2+ by @ikornaselur
+- fix: work with `redis.asyncio` by @zhongkechen in [#10](https://github.com/dsoftwareinc/fakeredis-py/pull/10)
+- Migrate to poetry in [#12](https://github.com/dsoftwareinc/fakeredis-py/pull/12)
+- Create annotation for redis4+ tests in [#14](https://github.com/dsoftwareinc/fakeredis-py/pull/14)
+- Make aioredis and lupa optional dependencies in [#16](https://github.com/dsoftwareinc/fakeredis-py/pull/16)
+- Remove aioredis requirement if redis-py 4.2+ by @ikornaselur
   in [#19](https://github.com/dsoftwareinc/fakeredis-py/pull/19)
 
 #### New Contributors
 
-* @nzw0301 made their first contribution in [#8](https://github.com/dsoftwareinc/fakeredis-py/pull/8)
-* @zhongkechen made their first contribution in [#10](https://github.com/dsoftwareinc/fakeredis-py/pull/10)
-* @BGroever made their first contribution in [#11](https://github.com/dsoftwareinc/fakeredis-py/pull/11)
-* @ikornaselur made their first contribution in [#19](https://github.com/dsoftwareinc/fakeredis-py/pull/19)
-* @OlegZv made their first contribution in [#20](https://github.com/dsoftwareinc/fakeredis-py/pull/20)
+- @nzw0301 made their first contribution in [#8](https://github.com/dsoftwareinc/fakeredis-py/pull/8)
+- @zhongkechen made their first contribution in [#10](https://github.com/dsoftwareinc/fakeredis-py/pull/10)
+- @BGroever made their first contribution in [#11](https://github.com/dsoftwareinc/fakeredis-py/pull/11)
+- @ikornaselur made their first contribution in [#19](https://github.com/dsoftwareinc/fakeredis-py/pull/19)
+- @OlegZv made their first contribution in [#20](https://github.com/dsoftwareinc/fakeredis-py/pull/20)
 
-**Full Changelog**: https://github.com/dsoftwareinc/fakeredis-py/compare/v1.7.5...v1.7.6
+**Full Changelog**: <https://github.com/dsoftwareinc/fakeredis-py/compare/v1.7.5...v1.7.6>
 
 #### Thanks to our sponsors this month
 
@@ -1175,15 +1291,15 @@ We'd like to thank all the contributors who worked on this release!
 
 #### What's Changed
 
-* Fix python3.8 redis4.2+ issue in [#6](https://github.com/dsoftwareinc/fakeredis-py/pull/6)
+- Fix python3.8 redis4.2+ issue in [#6](https://github.com/dsoftwareinc/fakeredis-py/pull/6)
 
-**Full Changelog**: https://github.com/dsoftwareinc/fakeredis-py/compare/v1.7.4...v1.7.5
+**Full Changelog**: <https://github.com/dsoftwareinc/fakeredis-py/compare/v1.7.4...v1.7.5>
 
 ## v1.7.4 - 2022-05-07
 
 #### What's Changed
 
-* Support for python3.8 in [#1](https://github.com/dsoftwareinc/fakeredis-py/pull/1)
-* Feature/publish action in [#2](https://github.com/dsoftwareinc/fakeredis-py/pull/2)
+- Support for python3.8 in [#1](https://github.com/dsoftwareinc/fakeredis-py/pull/1)
+- Feature/publish action in [#2](https://github.com/dsoftwareinc/fakeredis-py/pull/2)
 
-**Full Changelog**: https://github.com/dsoftwareinc/fakeredis-py/compare/1.7.1...v1.7.4
+**Full Changelog**: <https://github.com/dsoftwareinc/fakeredis-py/compare/1.7.1...v1.7.4>

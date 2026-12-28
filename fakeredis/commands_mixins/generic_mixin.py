@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import hashlib
 import pickle
-import random
+from copy import deepcopy
 from typing import Any
 
 from fakeredis import _msgs as msgs
-from fakeredis._command_args_parsing import DbIndex, Float, Int, extract_args
+from fakeredis._command_args_parsing import LLONG_MAX, DbIndex, Float, Int, extract_args
 from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem, delete_keys
 from fakeredis._helpers import OK, SimpleError, SimpleString, casematch, compile_pattern
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import BeforeAny, ExpiringMembersSet, Hash, ZSet
+
+_WAIT_TIMEOUT_MSG = "ERR timeout is not an integer or out of range"
 
 
 class SortFloat(Float):
@@ -32,7 +34,7 @@ class SortFloat(Float):
 
 # Dragonfly refuses to store an expiry deadline more than 2**28-1 seconds away. A relative expiry (EXPIRE, PEXPIRE, SET
 # EX) is silently clamped to that horizon, whereas an absolute one (EXPIREAT, PEXPIREAT) beyond it is rejected outright.
-DRAGONFLY_MAX_EXPIRE_SECONDS = 2**28 - 1
+_DRAGONFLY_MAX_EXPIRE_SECONDS = 2**28 - 1
 
 
 class GenericCommandsMixin(CommandsMixinBase):
@@ -74,7 +76,12 @@ class GenericCommandsMixin(CommandsMixinBase):
                 return None
             return item.value
 
-    def _expireat(self, key: CommandItem, timestamp: float, *args: bytes) -> int:
+    def _expireat(self, key: CommandItem, timestamp: float, *args: bytes, invalid_in: str | None = None) -> int:
+        """Set `key` to expire at `timestamp`, honoring the NX/XX/GT/LT options in `args`.
+
+        `invalid_in` names the command when its expire time is out of range; that error is raised after the options are
+        validated and before the key is looked at, as Redis does.
+        """
         is_dragonfly = self.server_type == "dragonfly"
         unsupported_option = (
             msgs.DRAGONFLY_EXPIRE_UNSUPPORTED_OPTION if is_dragonfly else msgs.EXPIRE_UNSUPPORTED_OPTION
@@ -93,6 +100,9 @@ class GenericCommandsMixin(CommandsMixinBase):
             counter = (nx, gt, lt).count(True)
             if (counter > 1) or (nx and xx):
                 raise SimpleError(msgs.NX_XX_GT_LT_ERROR_MSG)
+        if invalid_in is not None:
+            msg = msgs.INVALID_EXPIRE_MSG if self.version < (7,) else msgs.INVALID_EXPIRE_MSG_REDIS_8
+            raise SimpleError(msg.format(invalid_in))
         if (
             not key
             or (xx and key.expireat is None)
@@ -128,22 +138,36 @@ class GenericCommandsMixin(CommandsMixinBase):
         """Clamp a relative expiry deadline to what the server is willing to store."""
         if self.server_type != "dragonfly":
             return timestamp
-        return min(timestamp, self._db.time + DRAGONFLY_MAX_EXPIRE_SECONDS)
+        return min(timestamp, self._db.time + _DRAGONFLY_MAX_EXPIRE_SECONDS)
 
     def _check_absolute_expiry(self, timestamp: float) -> None:
         """Reject an absolute expiry deadline the server considers too far in the future."""
-        if self.server_type == "dragonfly" and timestamp > self._db.time + DRAGONFLY_MAX_EXPIRE_SECONDS:
+        if self.server_type == "dragonfly" and timestamp > self._db.time + _DRAGONFLY_MAX_EXPIRE_SECONDS:
             raise SimpleError(msgs.EXPIRY_OUT_OF_RANGE_MSG)
+
+    def _invalid_expire_in(self, name: str, when: int, unit_ms: int, relative: bool) -> str | None:
+        """`name` if Redis rejects the expire time `when`, given in units of `unit_ms` milliseconds, else None.
+
+        Mirrors the overflow checks of `expireGenericCommand`: the time, converted to milliseconds and offset by the
+        current time when `relative`, must fit in a signed 64-bit integer. Dragonfly clamps or range-checks instead.
+        """
+        if self.server_type == "dragonfly":
+            return None
+        if unit_ms == 1000 and abs(when) > LLONG_MAX // 1000:
+            return name
+        basetime_ms = int(self._db.time * 1000) if relative else 0
+        return name if when * unit_ms > LLONG_MAX - basetime_ms else None
 
     @command(name="EXPIRE", fixed=(Key(), Int), repeat=(bytes,))
     def expire(self, key: CommandItem, seconds: int, *args: bytes) -> int:
-        res = self._expireat(key, self._clamp_relative_expiry(self._db.time + seconds), *args)
-        return res
+        invalid_in = self._invalid_expire_in("expire", seconds, 1000, relative=True)
+        return self._expireat(key, self._clamp_relative_expiry(self._db.time + seconds), *args, invalid_in=invalid_in)
 
     @command(name="EXPIREAT", fixed=(Key(), Int), repeat=(bytes,))
     def expireat(self, key: CommandItem, timestamp: int, *args: bytes) -> int:
         self._check_absolute_expiry(float(timestamp))
-        return self._expireat(key, float(timestamp), *args)
+        invalid_in = self._invalid_expire_in("expireat", timestamp, 1000, relative=False)
+        return self._expireat(key, float(timestamp), *args, invalid_in=invalid_in)
 
     @command(name="KEYS", fixed=(bytes,))
     def keys(self, pattern: bytes) -> list[bytes]:
@@ -175,7 +199,10 @@ class GenericCommandsMixin(CommandsMixinBase):
 
     @command(name="PEXPIRE", fixed=(Key(), Int), repeat=(bytes,))
     def pexpire(self, key: CommandItem, ms: int, *args: bytes) -> int:
-        return self._expireat(key, self._clamp_relative_expiry(self._db.time + ms / 1000.0), *args)
+        invalid_in = self._invalid_expire_in("pexpire", ms, 1, relative=True)
+        return self._expireat(
+            key, self._clamp_relative_expiry(self._db.time + ms / 1000.0), *args, invalid_in=invalid_in
+        )
 
     @command(name="PEXPIREAT", fixed=(Key(), Int), repeat=(bytes,))
     def pexpireat(self, key: CommandItem, ms_timestamp: int, *args: bytes) -> int:
@@ -204,10 +231,7 @@ class GenericCommandsMixin(CommandsMixinBase):
 
     @command(name="RANDOMKEY", fixed=())
     def randomkey(self) -> bytes | None:
-        keys: list[bytes] = list(self._db.keys())
-        if not keys:
-            return None
-        return random.choice(keys)
+        return self._db.random_key()
 
     @command(name="RENAME", fixed=(Key(), Key()))
     def rename(self, key: CommandItem, newkey: CommandItem) -> SimpleString:
@@ -248,7 +272,7 @@ class GenericCommandsMixin(CommandsMixinBase):
 
     @command(name="SCAN", fixed=(Int,), repeat=(bytes, bytes))
     def scan(self, cursor: int, *args: bytes) -> list[bytes | list[bytes]]:
-        return self._scan(list(self._db), cursor, *args)
+        return self._scan(self._db, cursor, *args)
 
     @command(name="SORT", fixed=(Key(),), repeat=(bytes,))
     def sort(self, key: CommandItem, *args: bytes) -> int | list[Any]:
@@ -344,6 +368,11 @@ class GenericCommandsMixin(CommandsMixinBase):
         else:
             return out
 
+    @command(name="TOUCH", fixed=(Key(),), repeat=(Key(),))
+    def touch(self, *keys: CommandItem) -> int:
+        # Like EXISTS, it counts a key as often as it is given. There is no access time to update.
+        return sum(1 for key in keys if key)
+
     @command(name="TTL", fixed=(Key(),))
     def ttl(self, key: CommandItem) -> int:
         return self._ttl(key, 1.0)
@@ -351,6 +380,20 @@ class GenericCommandsMixin(CommandsMixinBase):
     @command(name="TYPE", fixed=(Key(),))
     def type_cmd(self, key: CommandItem) -> SimpleString:
         return self._key_value_type(key)
+
+    @command(name="WAIT", fixed=(bytes, bytes))
+    def wait(self, numreplicas: bytes, timeout: bytes) -> int:
+        """There are never any replicas, so rather than wait for the timeout to pass this answers 0 at once."""
+        if self.server_type == "kividb":
+            return 0  # KiviDB does not look at the arguments
+        replicas = Int.decode(numreplicas)
+        if self.server_type == "dragonfly":
+            if replicas < 0 or Int.decode(timeout) < 0:
+                raise SimpleError(msgs.INVALID_INT_MSG)
+            return 0
+        if Int.decode(timeout, _WAIT_TIMEOUT_MSG) < 0:
+            raise SimpleError(msgs.TIMEOUT_NEGATIVE_MSG)
+        return 0
 
     # KiviDB has no UNLINK at all; DEL is the only way to remove a key there.
     @command(name="UNLINK", fixed=(Key(),), repeat=(Key(),), server_types=("redis", "valkey", "dragonfly"))
@@ -371,7 +414,8 @@ class GenericCommandsMixin(CommandsMixinBase):
         if (newkey.key in self._server.dbs[db_num] and not replace) or (key.key not in self._server.dbs[self._db_num]):
             return 0
 
-        newkey.value = key.value
+        # A time series refers to its database; share that rather than copy it.
+        newkey.value = deepcopy(key.value, {id(db): db for db in self._server.dbs.values()})
         newkey.expireat = key.expireat
         self._server.dbs[db_num][newkey.key] = key
         newkey.db = self._server.dbs[db_num]

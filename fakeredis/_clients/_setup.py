@@ -4,40 +4,81 @@ Used by the sync and async ``FakeRedisMixin`` classes to translate the arguments
 friends) into the kwargs the real client class expects, wiring in a fakeredis connection pool.
 """
 
+import functools
 import inspect
 import uuid
 import warnings
-from typing import Any, Callable, Dict, Optional, Set, Type
+from typing import Any, Callable, Dict, FrozenSet, Optional, Set, Tuple, Type
 
+from fakeredis._core import FakeServer
+from fakeredis._core._server import _create_version
 from fakeredis._typing import lib_version
+
+# Closure variable names under which redis-py's ``deprecated_args`` decorator keeps the names of deprecated arguments.
+_ARGS_TO_WARN_CELL_NAMES = frozenset({"args_to_warn", "warned"})
 
 
 def _get_args_to_warn(method: Callable[..., Any]) -> Set[str]:
     """Collect argument names that ``method`` would emit deprecation warnings for.
 
     redis-py marks deprecated ``__init__`` arguments by wrapping the method in a
-    ``@deprecated_args(args_to_warn=[...])`` decorator. There is no public
-    API to query the list, so this walks the wrapper's closure cells looking for the ``args_to_warn`` list (recursing
-    through nested wrappers). If redis-py changes how the decorator stores the list, this returns an empty set and
-    deprecated defaults are simply forwarded again.
+    ``@deprecated_args(args_to_warn=[...])`` decorator. There is no public API to query the names:
+
+    - From redis-py 8.2, the decorator collapses stacked layers into one wrapper and records them on it as
+      ``_deprecated_args_layers = (func, ((args_to_warn, allowed_args, reason, version), ...))``. ``functools.wraps``
+      copies the attribute onto any decorator wrapping it, so it is found from the outermost wrapper.
+    - Before 8.2, the names are only in the wrapper's closure, so this walks its cells looking for the variable
+      holding them (``args_to_warn``, or ``warned``), recursing through nested wrappers and helper functions. Cells
+      are matched by variable name so that other sequences of names in the closure (such as ``allowed_args``) aren't
+      mistaken for it.
+
+    If redis-py changes how the decorator stores the names, this returns an empty set and deprecated defaults are
+    simply forwarded again.
     """
-    closure = method.__closure__
-    if closure is None:
+    stacked = getattr(method, "_deprecated_args_layers", None)
+    if isinstance(stacked, tuple) and len(stacked) == 2 and isinstance(stacked[1], tuple):
+        return {
+            arg
+            for layer in stacked[1]
+            if isinstance(layer, tuple) and layer and isinstance(layer[0], (list, tuple, set, frozenset))
+            for arg in layer[0]
+            if isinstance(arg, str)
+        }
+    if not inspect.isfunction(method) or method.__closure__ is None:
+        # Native callables (e.g. the ``dict_keys`` method descriptors redis-py 8.2 keeps in its wrapper's closure)
+        # have no ``__closure__``.
         return set()
-    res = set()
-    for cell in closure:
-        value = cell.cell_contents
-        if isinstance(value, list) and len(value) > 0:
-            res.update(value)
-        elif callable(value):
+    res: Set[str] = set()
+    for name, cell in zip(method.__code__.co_freevars, method.__closure__):
+        try:
+            value = cell.cell_contents
+        except ValueError:  # cell not filled yet
+            continue
+        if name in _ARGS_TO_WARN_CELL_NAMES and isinstance(value, (list, tuple, set, frozenset)):
+            res.update(arg for arg in value if isinstance(arg, str))
+        elif inspect.isfunction(value):
             res.update(_get_args_to_warn(value))
     return res
 
 
+@functools.lru_cache(maxsize=64)
+def _init_parameters(init: Callable[..., Any]) -> Tuple[Tuple[inspect.Parameter, ...], FrozenSet[str]]:
+    """The parameters of a client's ``__init__`` (without ``self``) and the ones it warns about.
+
+    Inspecting the signature is slow next to the rest of building a client, and it is the same for every client of a
+    class, so it is done once per ``__init__``.
+    """
+    return tuple(inspect.signature(init).parameters.values())[1:], frozenset(_get_args_to_warn(init))
+
+
+def build_server_key(address: str, server_type: Any, version: Any) -> str:
+    """The name clients on the same address, server type and major version share a ``FakeServer`` by."""
+    return f"{address}:{server_type}:v{_create_version(version)[0]}"
+
+
 def convert_args_kwargs(klass: Type[object], *args: Any, **kwargs: Any) -> Dict[str, Any]:
     """Interpret the positional and keyword arguments according to the version of redis in use"""
-    parameters = list(inspect.signature(klass.__init__).parameters.values())[1:]
-    args_to_warn = _get_args_to_warn(klass.__init__)
+    parameters, args_to_warn = _init_parameters(klass.__init__)
     # Convert args => kwargs
     kwargs.update({parameters[i].name: args[i] for i in range(len(args))})
     if "path" not in kwargs and "host" not in kwargs:
@@ -91,6 +132,7 @@ def build_client_kwds(
     classes; the caller still applies any lib_name / driver_info handling specific to its client library.
     """
     kwds = convert_args_kwargs(client_class, *args, **kwargs)
+    has_address = "host" in kwargs or "path" in kwargs or len(args) > 0
     kwds["server"] = server
     if connected is not None:
         kwds["connected"] = connected
@@ -112,7 +154,13 @@ def build_client_kwds(
             "client_class": client_class,
         }
         connection_kwargs.update({arg: kwds[arg] for arg in _CONNECTION_POOL_KWARGS if arg in kwds})
-        kwds["connection_pool"] = connection_pool_class(**connection_kwargs)
+        pool = connection_pool_class(**connection_kwargs)
+        if server is None and not has_address:
+            # Only this client knows the generated host, so its data should go when the client does. The pool holds the
+            # server, since connections come and go.
+            key = build_server_key(f"{kwds['host']}:{kwds.get('port')}", server_type, version)
+            pool._fakeredis_server = FakeServer.create_anonymous_server(key, version, server_type)
+        kwds["connection_pool"] = pool
     # Report fakeredis, not the client library, in CLIENT SETINFO / CLIENT INFO.
     if "lib_name" in kwds and "lib_version" in kwds and "driver_info" not in kwds:
         kwds["lib_name"] = "fakeredis"
@@ -124,3 +172,45 @@ def build_client_kwds(
     for key in ("server", "connected", "version", "server_type", "lua_modules"):
         kwds.pop(key, None)
     return kwds
+
+
+_ACCEPTS_DRIVER_INFO: Dict[Type[Any], bool] = {}
+
+
+def _accepts_driver_info(connection_class: Type[Any]) -> bool:
+    """Whether a connection class takes ``driver_info`` (recent redis-py does; older ones and valkey-py do not).
+
+    The parameter is declared by a base class and reached through ``**kwargs``, so every ``__init__`` is looked at.
+    """
+    res = _ACCEPTS_DRIVER_INFO.get(connection_class)
+    if res is None:
+        res = _ACCEPTS_DRIVER_INFO[connection_class] = any(
+            "driver_info" in inspect.signature(vars(klass)["__init__"]).parameters
+            for klass in connection_class.__mro__
+            if "__init__" in vars(klass)
+        )
+    return res
+
+
+@functools.lru_cache(maxsize=None)
+def _client_lib_version() -> Any:
+    from redis.utils import get_lib_version
+
+    return get_lib_version()
+
+
+def default_driver_info(connection_class: Type[Any], kwargs: Dict[str, Any]) -> Any:
+    """The ``driver_info`` to give a connection that was not told what to report in CLIENT SETINFO, or None when
+    the connection should be left to work it out.
+
+    redis-py fills in a missing ``driver_info`` by reading its own version from the installed package metadata, for
+    every connection it creates, which takes several times longer than everything else a fake connection does to get
+    ready. This builds the same value from a version that is looked up once.
+    """
+    if any(arg in kwargs for arg in ("driver_info", "lib_name", "lib_version")):
+        return None
+    if not _accepts_driver_info(connection_class):
+        return None
+    from redis.driver_info import DriverInfo
+
+    return DriverInfo(lib_version=_client_lib_version())

@@ -1,6 +1,8 @@
 import gc
+import hashlib
 import logging
 import weakref
+from collections.abc import Callable
 from typing import cast
 
 import pytest
@@ -9,7 +11,8 @@ import valkey
 
 import fakeredis
 from fakeredis._typing import ClientType
-from test.testtools import raw_command
+from test.conftest import ServerDetails
+from test.testtools import RESPONSE_ERRORS, raw_command
 
 _ = pytest.importorskip("lupa")
 
@@ -37,7 +40,7 @@ def test_script_exists_redis7(r: ClientType):
 
 @pytest.mark.unsupported_server_types("dragonfly")
 @pytest.mark.parametrize("args", [("a",), tuple("abcdefghijklmn")])
-def test_script_flush_errors_with_args(r, args):
+def test_script_flush_errors_with_args(r: ClientType, args: tuple[str, ...]):
     with pytest.raises(Exception) as ctx:
         raw_command(r, "SCRIPT FLUSH {}".format(" ".join(args)))
     assert isinstance(ctx.value, (redis.ResponseError, valkey.ResponseError))
@@ -156,6 +159,32 @@ def test_eval_table(r: ClientType):
     assert val == [b"foo", b"bar"]
 
 
+@pytest.mark.parametrize("script", ["return foo", "local x = foo; return 1", "return foo.bar", "return _G['foo']"])
+def test_eval_missing_global(r: ClientType, script: str):
+    with pytest.raises(RESPONSE_ERRORS, match="Script attempted to access nonexistent global variable 'foo'"):
+        r.eval(script, 0)
+    assert r.eval("return 1", 0) == 1  # the runtime is still usable
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+def test_eval_missing_global_error_location(r: ClientType, real_server_details: ServerDetails):
+    script = "local x = 1\nreturn foo"
+    with pytest.raises(RESPONSE_ERRORS) as ctx:
+        r.eval(script, 0)
+    sha = f"{hashlib.sha1(script.encode()).hexdigest()}, "
+    if real_server_details.server_type == "valkey" and real_server_details.server_version >= (9, 1):
+        sha = ""  # Valkey 9.1 no longer names the script
+    message = "user_script:2: Script attempted to access nonexistent global variable 'foo'"
+    assert str(ctx.value) == f"{message} script: {sha}on @user_script:2."
+
+
+def test_eval_missing_global_can_be_caught(r: ClientType):
+    assert r.eval("local ok = pcall(function() return foo end); return ok and 1 or 0", 0) == 0
+    assert r.eval("return rawget(_G, 'foo')", 0) is None
+    assert r.eval("return redis.nosuch", 0) is None  # only globals are checked
+
+
 def test_eval_table_with_nil(r: ClientType):
     lua = """
     local a = {}
@@ -176,6 +205,16 @@ def test_eval_table_with_numbers(r: ClientType):
     """
     val = r.eval(lua, 0)
     assert val == [42]
+
+
+def test_eval_table_with_false(r: ClientType):
+    # false is a value, not a hole, so it does not end the array
+    assert r.eval("return {1, false, 3}", 0) == [1, None, 3]
+
+
+def test_eval_large_table(r: ClientType):
+    val = r.eval("local a = {} for i = 1, 5000 do a[i] = i end return a", 0)
+    assert val == list(range(1, 5001))
 
 
 def test_eval_nested_table(r: ClientType):
@@ -440,7 +479,7 @@ def test_eval_flushdb(r: ClientType):
 
 
 @pytest.mark.unsupported_server_types("dragonfly")
-def test_eval_flushall(r, create_connection):
+def test_eval_flushall(r: ClientType, create_connection: Callable[..., ClientType]):
     r1 = create_connection(db=2)
     r2 = create_connection(db=3)
 
@@ -543,7 +582,7 @@ def test_script(r: ClientType):
 
 
 @pytest.mark.fake_only
-def test_lua_log(r, caplog):
+def test_lua_log(r: ClientType, caplog: pytest.LogCaptureFixture):
     logger = fakeredis._core._server.LOGGER
     script = """
         redis.log(redis.LOG_DEBUG, "debug")
@@ -578,7 +617,7 @@ def test_lua_log_no_message(r: ClientType):
 
 
 @pytest.mark.fake_only
-def test_lua_log_different_types(r, caplog):
+def test_lua_log_different_types(r: ClientType, caplog: pytest.LogCaptureFixture):
     logger = logging.getLogger("fakeredis")
     script = "redis.log(redis.LOG_DEBUG, 'string', 1, true, 3.14, 'string')"
     script = r.register_script(script)
@@ -597,7 +636,7 @@ def test_lua_log_wrong_level(r: ClientType):
 
 
 @pytest.mark.fake_only
-def test_lua_log_defined_vars(r, caplog):
+def test_lua_log_defined_vars(r: ClientType, caplog: pytest.LogCaptureFixture):
     logger = fakeredis._core._server.LOGGER
     script = """
         local var='string'
@@ -731,6 +770,13 @@ def test_eval_cjson_array(r: ClientType) -> None:
     assert val == 1
 
 
+def test_eval_cjson_empty_table_is_an_object(r: ClientType) -> None:
+    assert r.eval("return cjson.encode({})", 0) == b"{}"
+    assert r.eval("return cjson.encode({a={}})", 0) == b'{"a":{}}'
+    assert r.eval("return cjson.encode({{}})", 0) == b"[{}]"
+    assert r.eval("return cjson.encode(cjson.decode('[]'))", 0) == b"{}"
+
+
 def test_eval_cjson_dict_array(r: ClientType) -> None:
     # lua tables allow a combination of array and dict, cjson should treat this as dict with int keys
     lua = """
@@ -816,7 +862,9 @@ def test_lua_state_isolated_between_eval_calls(r: ClientType) -> None:
     assert result4 == 1  # true in Lua = 1
 
 
-def test_eval_call_uses_resp2_shapes_whatever_the_client_speaks(r: ClientType, real_server_details) -> None:
+def test_eval_call_uses_resp2_shapes_whatever_the_client_speaks(
+    r: ClientType, real_server_details: ServerDetails
+) -> None:
     """A script sees RESP2 replies even on a RESP3 connection, until it asks for RESP3."""
     r.zadd("z", {"member": 42})
     script = """
@@ -891,3 +939,45 @@ def test_eval_returns_resp3_shapes_a_script_built(r: ClientType) -> None:
     """A script may hand back the RESP3 types redis.setresp(3) produces."""
     assert r.eval("return {double=3.5}", 0) in (b"3.5", 3.5)
     assert r.eval("return {map={field='value'}}", 0) in ([b"field", b"value"], {b"field": b"value"})
+
+
+def test_eval_container_command(r: ClientType):
+    r.xadd("foo", {"a": 1})
+    assert r.eval("return redis.call('XGROUP', 'CREATE', KEYS[1], 'group', '$')", 1, "foo") == b"OK"
+    assert len(r.eval("return redis.call('xinfo', 'groups', KEYS[1])", 1, "foo")) == 1
+
+
+def test_eval_global_variable_does_not_break_later_scripts(r: ClientType):
+    # A script rejected for setting a global must not leave it behind for the scripts that follow
+    with pytest.raises(Exception) as ctx:
+        r.eval("a=10", 0)
+    assert isinstance(ctx.value, (redis.ResponseError, valkey.ResponseError))
+    assert r.eval("return redis.call('set', KEYS[1], ARGV[1])", 1, "foo", "bar") == b"OK"
+    assert r.get("foo") == b"bar"
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+def test_eval_ro(r: ClientType):
+    r.set("foo", "bar")
+    script = "return redis.call('GET', KEYS[1])"
+    assert raw_command(r, "EVAL_RO", script, 1, "foo") == b"bar"
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+def test_eval_ro_refuses_writes(r: ClientType):
+    r.set("foo", "bar")
+    script = "return redis.call('SET', KEYS[1], 'x')"
+    with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
+        raw_command(r, "EVAL_RO", script, 1, "foo")
+    with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
+        raw_command(r, "EVAL_RO", "return redis.pcall('DEL', KEYS[1])", 1, "foo")
+    assert r.get("foo") == b"bar"
+    r.eval(script, 1, "foo")  # EVAL may still write afterwards
+    assert r.get("foo") == b"x"
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_eval_ro_refuses_publish(r: ClientType):
+    with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
+        raw_command(r, "EVAL_RO", "return redis.call('PUBLISH', 'channel', 'message')", 0)

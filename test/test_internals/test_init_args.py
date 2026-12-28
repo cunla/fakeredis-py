@@ -1,8 +1,14 @@
+import gc
+import weakref
+from typing import Any
 from unittest import mock
 
 import pytest
+import redis
+import redis.asyncio
 
 import fakeredis
+from fakeredis._clients._setup import _get_args_to_warn
 from test.testtools import pool_get_connection, run_test_if_redispy_ver
 
 
@@ -37,6 +43,16 @@ def test_deprecated_args_no_warnings(warn_mock: mock.MagicMock):
     fakeredis.FakeStrictRedis(host="localhost", port=6390, db=0, version=6)
     warn_mock.assert_not_called()
     fakeredis.FakeAsyncRedis(host="localhost", port=6390, db=0, version=6)
+    warn_mock.assert_not_called()
+
+
+@pytest.mark.fake
+@run_test_if_redispy_ver("gte", "7.2")
+@pytest.mark.parametrize("client_class", [redis.Redis, redis.asyncio.Redis])
+def test_deprecated_args_are_found_in_the_decorator(client_class: type[Any]):
+    # Finding none would forward the deprecated defaults and make every client creation warn (redis-py 8.2 moved them
+    # out of the wrapper's closure into its `_deprecated_args_layers` attribute, see #636).
+    assert {"retry_on_timeout", "lib_name", "lib_version"} <= _get_args_to_warn(client_class.__init__)
 
 
 @pytest.mark.fake
@@ -81,13 +97,24 @@ class TestInitArgs:
     def test_no_real_dns_lookup_on_connect(self):
         # redis-py>=8.0 performs a real socket.getaddrinfo() call during the RESP3 maintenance-notifications handshake.
         # FakeRedis must not make any real network calls. See https://github.com/cunla/fakeredis-py/issues/513
-        def _no_dns(*args, **kwargs):
+        def _no_dns(*args: Any, **kwargs: Any):
             raise AssertionError("FakeRedis attempted a real DNS lookup via socket.getaddrinfo")
 
         with mock.patch("socket.getaddrinfo", _no_dns):
             db = fakeredis.FakeStrictRedis(protocol=3)
             db.set("foo", "bar")
             assert db.get("foo") == b"bar"
+
+    @pytest.mark.asyncio
+    async def test_no_real_dns_lookup_on_connect_async(self):
+        def _no_dns(*args: Any, **kwargs: Any):
+            raise AssertionError("FakeAsyncRedis attempted a real DNS lookup via socket.getaddrinfo")
+
+        with mock.patch("socket.getaddrinfo", _no_dns):
+            db = fakeredis.FakeAsyncRedis(protocol=3)
+            await db.set("foo", "bar")
+            assert await db.get("foo") == b"bar"
+            await db.aclose() if hasattr(db, "aclose") else await db.close()
 
     def test_with_user_password(self):
         username = "fakeredis-user"
@@ -271,3 +298,90 @@ def test_client_ids_are_consecutive_and_renewed_on_reconnect():
     conn.disconnect()
     conn.connect()
     assert conn.get_socket()._client_info["id"] == 4
+
+
+@pytest.mark.fake
+@run_test_if_redispy_ver("gte", "7.2")
+def test_connections_report_the_client_library_without_looking_its_version_up_again():
+    server = fakeredis.FakeServer()
+    fakeredis.FakeRedis(server=server).ping()
+    with mock.patch("importlib.metadata.version", side_effect=AssertionError("version looked up again")):
+        for client in (
+            fakeredis.FakeRedis(server=server),
+            fakeredis.FakeStrictRedis(server=server, protocol=3),
+            fakeredis.FakeRedis.from_url("redis://localhost:6390/0"),
+        ):
+            info = client.client_info()
+            assert info["lib-name"] == "redis-py"
+    assert fakeredis.FakeRedis(server=server).client_info()["lib-ver"] == redis.__version__
+
+
+@pytest.mark.fake
+@run_test_if_redispy_ver("gte", "7.2")
+def test_connection_keeps_the_driver_info_it_is_given():
+    from redis.driver_info import DriverInfo
+
+    server = fakeredis.FakeServer()
+    pool = redis.ConnectionPool(
+        connection_class=fakeredis.FakeRedisConnection,
+        server=server,
+        driver_info=DriverInfo(name="my-lib", lib_version="1.2.3"),
+    )
+    info = redis.Redis(connection_pool=pool).client_info()
+    assert info["lib-name"] == "my-lib"
+    assert info["lib-ver"] == "1.2.3"
+
+    # Connections do not share one DriverInfo: it is mutable.
+    c1 = pool_get_connection(fakeredis.FakeRedis(server=server).connection_pool)
+    c2 = pool_get_connection(fakeredis.FakeRedis(server=server).connection_pool)
+    assert c1.driver_info == c2.driver_info
+    assert c1.driver_info is not c2.driver_info
+
+
+@pytest.mark.fake
+@pytest.mark.parametrize("client_class", [fakeredis.FakeRedis, fakeredis.FakeStrictRedis])
+def test_server_of_client_without_address_is_freed_with_the_client(client_class: Any):
+    r = client_class()
+    r.set("foo", "bar")
+    server = weakref.ref(pool_get_connection(r.connection_pool)._server)
+    del r
+    gc.collect()
+    assert server() is None
+
+
+@pytest.mark.fake
+@pytest.mark.asyncio
+async def test_server_of_async_client_without_address_is_freed_with_the_client():
+    r = fakeredis.FakeAsyncRedis()
+    await r.set("foo", "bar")
+    server = weakref.ref(r.connection_pool._available_connections[0]._server)
+    await r.connection_pool.disconnect()
+    del r
+    gc.collect()
+    assert server() is None
+
+
+@pytest.mark.fake
+def test_server_of_client_without_address_outlives_its_connections():
+    r = fakeredis.FakeRedis()
+    r.set("foo", "bar")
+    r.connection_pool.disconnect()
+    r.connection_pool.reset()
+    gc.collect()
+    assert r.get("foo") == b"bar"
+
+
+@pytest.mark.fake
+def test_client_without_address_shares_its_server_by_connection_kwargs():
+    """Libraries such as rq build a second client from the connection kwargs of the first."""
+    r = fakeredis.FakeRedis()
+    r.set("foo", "bar")
+    other = fakeredis.FakeRedis(host=r.connection_pool.connection_kwargs["host"])
+    assert other.get("foo") == b"bar"
+
+
+@pytest.mark.fake
+def test_server_of_client_with_address_outlives_the_client():
+    fakeredis.FakeRedis(host="outlives-the-client").set("foo", "bar")
+    gc.collect()
+    assert fakeredis.FakeRedis(host="outlives-the-client").get("foo") == b"bar"
