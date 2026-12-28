@@ -150,6 +150,32 @@ def test_client_info(r: ClientType):
 
 
 @pytest.mark.unsupported_server_types("dragonfly")
+@pytest.mark.parametrize(
+    "command,subcommand",
+    [("CLIENT", "NOPE"), ("client", "NoPe"), ("CLIENT", "a\r\nb"), ("CONFIG", "NOPE")],
+)
+def test_unknown_subcommand(r: ClientType, real_server_details: ServerDetails, command: str, subcommand: str):
+    is_dragonfly = real_server_details.server_type == "dragonfly"
+    if is_dragonfly and "\n" in subcommand:
+        pytest.skip("Dragonfly breaks the reply at the line break")
+    name = subcommand.upper() if is_dragonfly else subcommand.replace("\r\n", "  ")
+    if is_dragonfly or (real_server_details.server_type == "redis" and real_server_details.redis_version < (7,)):
+        expected = f"Unknown subcommand or wrong number of arguments for '{name}'. Try {command.upper()} HELP."
+    else:
+        expected = f"unknown subcommand '{name}'. Try {command.upper()} HELP."
+    with pytest.raises(RESPONSE_ERRORS) as ctx:
+        raw_command(r, command, subcommand)
+    assert str(ctx.value) == expected
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+@pytest.mark.parametrize("command", ["ACL", "COMMAND", "FUNCTION", "PUBSUB", "SCRIPT", "XGROUP", "XINFO"])
+def test_unknown_subcommand_of_other_containers(r: ClientType, command: str):
+    with pytest.raises(RESPONSE_ERRORS, match=f"unknown subcommand 'NOPE'. Try {command} HELP."):
+        raw_command(r, command, "NOPE", "arg")
+
+
 def test_client_id(r: ClientType):
     client_id = r.client_id()
     client_info = r.client_info()

@@ -37,6 +37,7 @@ toc_depth: 2
 - fix(array): `AR*` commands validate indexes, ranges, limits and options as Redis does, also on a missing key
 - fix(array): correct results from `AROP`, `ARRING`, `ARLASTITEMS`, `ARGREP` and `ARINFO` in edge cases
 - fix(topk): match Redis on repeated and colliding items, and leave Python's global `random` generator alone
+- fix(server): an unknown subcommand, such as `CLIENT NOPE`, is reported with Redis' error
 - perf: faster `ZPOPMIN`, `ZPOPMAX`, `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` on large keys
 
 ## v2.42.0 - 2026-12-21
