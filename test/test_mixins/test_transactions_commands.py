@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -9,6 +13,8 @@ import valkey
 from fakeredis._typing import ClientType
 from test import testtools
 from test.conftest import ServerDetails
+
+WATCH_ERRORS = (redis.WatchError, valkey.WatchError)
 
 
 def test_multiple_successful_watch_calls(r: ClientType):
@@ -394,3 +400,74 @@ def test_smove_of_member_already_in_destination_and_its_watch(r: ClientType, rea
 
     r.sadd("src", "y")
     assert _watch_is_invalidated(r, "dst", lambda: r.smove("src", "dst", "y"))
+
+
+def test_watch_key_that_expires(r: ClientType):
+    r.set("key", "1", px=50)
+    with r.pipeline() as p:
+        p.watch("key")
+        time.sleep(0.1)
+        p.multi()
+        p.set("other", "1")
+        with pytest.raises(WATCH_ERRORS):
+            p.execute()
+    assert r.exists("other") == 0
+
+
+def test_watch_key_that_expires_and_is_looked_up(r: ClientType):
+    r.set("key", "1", px=50)
+    with r.pipeline() as p:
+        p.watch("key")
+        time.sleep(0.1)
+        assert r.get("key") is None
+        p.multi()
+        p.set("other", "1")
+        with pytest.raises(WATCH_ERRORS):
+            p.execute()
+
+
+def test_watch_key_that_had_expired(r: ClientType):
+    r.set("key", "1", px=50)
+    time.sleep(0.1)
+    with r.pipeline() as p:
+        p.watch("key")
+        p.multi()
+        p.set("other", "1")
+        assert p.execute() == [True]
+
+
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+@pytest.mark.parametrize(
+    "key_db,aborted", [("watched", True), ("other", True), (None, False)], ids=["removed", "brought_in", "missing"]
+)
+def test_watch_and_swapdb(r: ClientType, create_connection, key_db: str | None, aborted: bool):
+    other = create_connection(db=3)
+    other.flushdb()
+    if key_db is not None:
+        (r if key_db == "watched" else other).set("key", "1")
+    with r.pipeline() as p:
+        p.watch("key")
+        r.swapdb(2, 3)
+        p.multi()
+        p.ping()
+        if aborted:
+            with pytest.raises(WATCH_ERRORS):
+                p.execute()
+        else:
+            assert p.execute() == [True]
+    other.flushdb()
+
+
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+def test_swapdb_serves_blocked_client(r: ClientType, create_connection):
+    other = create_connection(db=3)
+    other.flushdb()
+    other.rpush("list", "a")
+    blocked = create_connection(db=2)
+    timer = threading.Timer(0.2, r.swapdb, (2, 3))
+    timer.start()
+    try:
+        assert blocked.blpop("list", timeout=3) == testtools.resp_conversion(r, [b"list", b"a"], (b"list", b"a"))
+    finally:
+        timer.join()
+    other.flushdb()

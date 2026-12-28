@@ -28,6 +28,8 @@ toc_depth: 2
 - fix(client): respect `socket_timeout` when no reply comes, except in blocking commands
 - fix(client): the data of a client created without `server`, `host` or `path` is freed with the client
 - fix(server): `CLIENT LIST TYPE` works, and rejects invalid types and IDs
+- fix(transactions): `EXEC` aborts when a watched key expired, or was replaced by `SWAPDB` (#689, #690)
+- fix(server): `SWAPDB` serves clients blocked on a key it brings in (#690)
 - fix(generic): `COPY` no longer reports a keyspace event for the source key
 - fix(hash, string): `HSET`, `MSET` and the like report an incomplete field-value pair with Redis' error
 - fix(set): `SINTERCARD` returns 0 when any key is missing

@@ -24,13 +24,23 @@ class Database(MutableMapping):  # type: ignore
         self._change_callbacks: set[Callable[[], None]] = set()
 
     def swap(self, other: Database) -> None:
+        """Exchange the data of two databases. A key that is in either of them changes for whoever watches it."""
+        for db in (self, other):
+            for key in list(db._watches):
+                if key in self or key in other:
+                    db._mark_watchers(key)
         self._dict, other._dict = other._dict, self._dict
         self._expiry_heap, other._expiry_heap = other._expiry_heap, self._expiry_heap
         self.time, other.time = other.time, self.time
+        self.wake_all()
+        other.wake_all()
 
-    def notify_watch(self, key: bytes) -> None:
+    def _mark_watchers(self, key: bytes) -> None:
         for sock in self._watches.get(key, set()):
             sock.notify_watch()
+
+    def notify_watch(self, key: bytes) -> None:
+        self._mark_watchers(key)
         self.wake_all()
 
     def wake_all(self) -> None:
@@ -87,7 +97,12 @@ class Database(MutableMapping):  # type: ignore
             _, key = heapq.heappop(heap)
             item = self._dict.get(key)
             if item is not None and self.expired(item):
-                del self._dict[key]
+                self._expire(key)
+
+    def _expire(self, key: bytes) -> None:
+        """Delete a key whose time has come."""
+        del self._dict[key]
+        self._mark_watchers(key)
 
     def random_key(self) -> bytes | None:
         """A random live key, or None if there are none, without copying the keys."""
@@ -100,7 +115,7 @@ class Database(MutableMapping):  # type: ignore
     def __getitem__(self, key: bytes) -> Any:
         item = self._dict[key]
         if self.expired(item):
-            del self._dict[key]
+            self._expire(key)
             raise KeyError(key)
         return item
 

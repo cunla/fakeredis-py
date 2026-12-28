@@ -111,6 +111,8 @@ class TransactionsCommandsMixin(CommandsMixinBase):
             raise self._exec_abort(_exec_conditions_error(conditions))
         transaction = self._transaction or []
         self._forget_transaction()
+        for key, db in list(self._watches):
+            db.get(key)  # looking up a key that expired reports it to its watchers
         watch_notified = self._watch_notified
         self._clear_watches()
         if watch_notified:
