@@ -43,6 +43,42 @@ def test_restore_does_not_run_code(tmp_path: Path):
     assert r.exists("key") == 0
 
 
+def test_restore_does_not_read_files(tmp_path: Path):
+    bloom = pytest.importorskip("probables").BloomFilter
+    path = tmp_path / "filter"
+    bloom(10, 0.01).export(path)
+    with pytest.raises(RESPONSE_ERRORS, match="Bad data format"):
+        fakeredis.FakeRedis().restore("key", 0, _payload([_Calls(bloom, None, None, str(path))]))
+
+
+def test_restore_refuses_numpy_objects():
+    np = pytest.importorskip("numpy")
+    # An array of objects made from bytes: the client would choose the addresses of the objects
+    for value in (_Calls(np.ndarray, (1,), "O", b"A" * 8), np.zeros(1)):
+        with pytest.raises(RESPONSE_ERRORS, match="Bad data format"):
+            fakeredis.FakeRedis().restore("key", 0, _payload([value]))
+
+
+def test_vector_set_works_after_restore():
+    pytest.importorskip("numpy")
+    r = fakeredis.FakeRedis()
+    for i in range(12):
+        r.execute_command("VADD", "key", "VALUES", 2, i, 1, f"e{i}")
+    r.execute_command("VREM", "key", "e3")
+    r.restore("copy", 0, r.dump("key"))
+    for key in ("key", "copy"):
+        r.execute_command("VADD", key, "VALUES", 2, 1, 5, "new")
+    commands = (
+        ["VSIM", "{}", "VALUES", 2, 1, 1, "WITHSCORES"],
+        ["VCARD", "{}"],
+        ["VEMB", "{}", "e5"],
+        ["VINFO", "{}"],
+    )
+    for command in commands:
+        name, _, *args = command
+        assert r.execute_command(name, "copy", *args) == r.execute_command(name, "key", *args)
+
+
 @pytest.mark.parametrize("value", [1, "text", {"a": 1}, None, fakeredis.FakeServer], ids=str)
 def test_restore_refuses_what_is_no_value(value: Any):
     with pytest.raises(RESPONSE_ERRORS, match="Bad data format"):

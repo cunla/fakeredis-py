@@ -1,7 +1,8 @@
 """The payload of DUMP, which RESTORE turns back into a value.
 
 It is a pickle behind a checksum. RESTORE takes it from the client, and unpickling can call anything the pickle names, so
-only the classes that values are made of can be loaded.
+only the classes that values are made of can be loaded. A payload can call those with any arguments, so none may do harm:
+numpy's are left out, since they can be made to read any memory.
 """
 
 from __future__ import annotations
@@ -30,12 +31,6 @@ _ALLOWED_GLOBALS: dict[str, frozenset[str]] = {
     "fakeredis.model._topk": frozenset(("Bucket", "HashArray", "HeavyKeeper")),
     "fakeredis.model._vectorset": frozenset(("Vector", "VectorSet")),
     "fakeredis.model._zset": frozenset(("ZSet",)),
-    "numpy": frozenset(("dtype", "ndarray")),
-    # numpy 2 renamed numpy.core. Before pickle protocol 5, arrays are written with _reconstruct.
-    "numpy._core.multiarray": frozenset(("_reconstruct",)),
-    "numpy._core.numeric": frozenset(("_frombuffer",)),
-    "numpy.core.multiarray": frozenset(("_reconstruct",)),
-    "numpy.core.numeric": frozenset(("_frombuffer",)),
     "probables.blooms.bloom": frozenset(("BloomFilter",)),
     "probables.cuckoo.countingcuckoo": frozenset(("CountingCuckooBin",)),
     "probables.hashes": frozenset(("default_fnv_1a", "fnv_1a")),
@@ -52,7 +47,18 @@ class _ValueUnpickler(pickle.Unpickler):
     def find_class(self, module: str, name: str) -> Any:
         if name not in _ALLOWED_GLOBALS.get(module, ()):
             raise pickle.UnpicklingError(f"{module}.{name} is not part of a value")
-        return super().find_class(module, name)
+        cls = super().find_class(module, name)
+        return _without_arguments(cls) if name == "BloomFilter" else cls
+
+
+def _without_arguments(cls: Any) -> Any:
+    """Stands in for a class in a pickle, and only makes empty instances of it: BloomFilter can read a file."""
+
+    class Empty:
+        def __new__(_) -> Any:
+            return cls.__new__(cls)
+
+    return Empty
 
 
 def dump_value(value: Any) -> bytes:

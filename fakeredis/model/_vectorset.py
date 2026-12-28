@@ -70,6 +70,14 @@ class Vector:
     def __hash__(self) -> int:
         return hash(self.name)
 
+    # DUMP pickles vectors, and RESTORE loads no numpy objects: a forged one can point anywhere in memory.
+    def __getstate__(self) -> dict[str, Any]:
+        return {name: value for name, value in self.__dict__.items() if name != "_arr"}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self._arr = np.array(self.values, dtype=np.float32)
+
     @classmethod
     def from_vector_values(cls, values: list[float]) -> Self:
         return cls(b"", values, b"", "int8", 0)
@@ -109,6 +117,19 @@ class VectorSet:
         self._matrix: np.ndarray = np.zeros((0, dimensions), dtype=np.float32)
         self._norms: np.ndarray = np.zeros(0, dtype=np.float64)
         self._row_levels: np.ndarray = np.zeros(0, dtype=np.int64)
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = {name: value for name, value in self.__dict__.items() if name not in ("_matrix", "_norms")}
+        state["_row_levels"] = self._row_levels[: len(self._row_vectors)].tolist()
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__init__(int(state["_dimensions"]))  # type: ignore[misc]
+        rows = list(zip(state["_row_vectors"], state["_row_levels"]))
+        self.__dict__.update({k: v for k, v in state.items() if k not in ("_row_vectors", "_row_levels")})
+        self._reserve(len(rows))
+        for vector, level in rows:
+            self._append_row(vector, level)
 
     @staticmethod
     def _compute_level(node_index: int, m: int) -> int:
