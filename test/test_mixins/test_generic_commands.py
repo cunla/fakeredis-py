@@ -6,6 +6,7 @@ import redis
 import valkey
 
 from fakeredis import _msgs as msgs
+from fakeredis._core import Item
 from fakeredis._helpers import current_time
 from fakeredis._typing import ClientType
 from test import testtools
@@ -871,6 +872,30 @@ def test_copy_preserves_expiry(r: ClientType, real_server_details: ServerDetails
     assert r.copy("foo", "bar") == 1
     assert r.expiretime("bar") == expire_at
     assert r.get("bar") == b"0"
+
+
+def test_copy_does_not_touch_watched_source(r: ClientType):
+    r.set("a", "1")
+    with r.pipeline() as p:
+        p.watch("a")
+        r.copy("a", "b")
+        p.multi()
+        p.set("c", "1")
+        assert p.execute() == [True]
+
+
+@pytest.mark.fake_only
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_copy_stores_a_plain_item(r: ClientType):
+    r.set("a", "1", ex=100)
+    r.copy("a", "b")
+    r.copy("a", "b", destination_db=3)
+    server = r.connection_pool.connection_kwargs["server"]
+    db = r.connection_pool.connection_kwargs["db"]
+    for item in (server.dbs[db][b"b"], server.dbs[3][b"b"]):
+        assert type(item) is Item
+        assert item.value == b"1"
+        assert item.expireat == server.dbs[db][b"a"].expireat
 
 
 def test_copy_replaces(r: ClientType):

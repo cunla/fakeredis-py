@@ -417,6 +417,5 @@ class GenericCommandsMixin(CommandsMixinBase):
         # A time series refers to its database; share that rather than copy it.
         newkey.value = deepcopy(key.value, {id(db): db for db in self._server.dbs.values()})
         newkey.expireat = key.expireat
-        self._server.dbs[db_num][newkey.key] = key
-        newkey.db = self._server.dbs[db_num]
+        newkey.db = self._server.dbs[db_num]  # where the item is stored once the command is done
         return 1
