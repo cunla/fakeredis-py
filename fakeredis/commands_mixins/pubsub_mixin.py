@@ -13,20 +13,33 @@ DRAGONFLY_NON_CLUSTER_MSG = "ERR PUBSUB {} is not supported in non cluster mode"
 
 
 class PubSubCommandsMixin(CommandsMixinBase):
-    put_response: Callable[[Any], None]
+    put_push: Callable[[list[Any]], None]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._pubsub = 0  # Count of subscriptions
+        self._pubsub = 0  # Count of subscriptions, of every kind
+        self._shard_pubsub = 0  # How many of those are in the server's separate registry of shard channels
+
+    def _count_subscription(self, subscribers: dict[bytes, Any], change: int) -> None:
+        self._pubsub += change
+        if subscribers is self._server.ssubscribers:
+            self._shard_pubsub += change
+
+    def _confirm(self, mtype: bytes, channel: bytes | None, subscribers: dict[bytes, Any]) -> None:
+        """Confirm a change of subscription, with the number left: of shard channels, or of channels and patterns."""
+        is_shard = subscribers is self._server.ssubscribers
+        count = self._shard_pubsub if is_shard else self._pubsub - self._shard_pubsub
+        if channel is None and self._server.server_type == "dragonfly":
+            count = 0  # whatever other subscriptions there are
+        self.put_push([mtype, channel, count])
 
     def _subscribe(self, channels: Iterable[bytes], subscribers: dict[bytes, Any], mtype: bytes) -> NoResponse:
         for channel in channels:
             subs = subscribers[channel]
             if self not in subs:
                 subs.add(self)
-                self._pubsub += 1
-            msg = [mtype, channel, self._pubsub]
-            self.put_response(msg)
+                self._count_subscription(subscribers, 1)
+            self._confirm(mtype, channel, subscribers)
         return NoResponse()
 
     def _unsubscribe(self, channels: Iterable[bytes], subscribers: dict[bytes, Any], mtype: bytes) -> NoResponse:
@@ -35,15 +48,17 @@ class PubSubCommandsMixin(CommandsMixinBase):
             for channel, subs in subscribers.items():
                 if self in subs:
                     channels.append(channel)
+            if not channels:
+                # There is a confirmation even if there was nothing to unsubscribe from.
+                self._confirm(mtype, None, subscribers)
         for channel in channels:
             subs = subscribers.get(channel, set())
             if self in subs:
                 subs.remove(self)
                 if not subs:
                     del subscribers[channel]
-                self._pubsub -= 1
-            msg = [mtype, channel, self._pubsub]
-            self.put_response(msg)
+                self._count_subscription(subscribers, -1)
+            self._confirm(mtype, channel, subscribers)
         return NoResponse()
 
     def _numsub(self, subscribers: dict[bytes, Any], *channels: bytes) -> list[Any]:
@@ -95,14 +110,14 @@ class PubSubCommandsMixin(CommandsMixinBase):
         msg = [b"message", channel, message]
         subs: Iterable[Any] = self._server.subscribers.get(channel, set())
         for sock in subs:
-            sock.put_response(msg)
+            sock.put_push(msg)
             receivers += 1
         for pattern, socks in self._server.psubscribers.items():
             regex = compile_pattern(pattern)
             if regex.match(channel):
                 msg = [b"pmessage", pattern, channel, message]
                 for sock in socks:
-                    sock.put_response(msg)
+                    sock.put_push(msg)
                     receivers += 1
         return receivers
 
@@ -112,14 +127,14 @@ class PubSubCommandsMixin(CommandsMixinBase):
         msg = [b"smessage", channel, message]
         subs: Iterable[Any] = self._shard_subscribers.get(channel, set())
         for sock in subs:
-            sock.put_response(msg)
+            sock.put_push(msg)
             receivers += 1
         for pattern, socks in self._server.psubscribers.items():
             regex = compile_pattern(pattern)
             if regex.match(channel):
                 msg = [b"pmessage", pattern, channel, message]
                 for sock in socks:
-                    sock.put_response(msg)
+                    sock.put_push(msg)
                     receivers += 1
         return receivers
 

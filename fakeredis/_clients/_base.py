@@ -16,7 +16,9 @@ _UNDECODED_TYPES = frozenset((bytes, int, float, type(None)))
 
 
 class FakeBaseConnectionMixin:
-    db: int  # set by the client library's connection class this mixin is combined with
+    # Set by the client library's connection class this mixin is combined with.
+    db: int
+    socket_timeout: float | None
 
     def __init__(
         self,
@@ -102,6 +104,10 @@ class FakeBaseConnectionMixin:
         conn = cast(Any, self)
         if conn.health_check_interval:
             conn.next_health_check = now + conn.health_check_interval
+
+    def _timeout_message(self) -> str:
+        # _host_error() belongs to the client library's connection class.
+        return f"Timeout reading from {cast(Any, self)._host_error()}"
 
     def _decode(self, response: Any) -> Any:
         if isinstance(response, list):

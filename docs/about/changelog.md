@@ -22,36 +22,23 @@ toc_depth: 2
 
 ### 🐛 Bug Fixes
 
-- fix: `SINTERCARD` returns 0 when any key is missing, instead of `WRONGTYPE` when the missing key is the first one
-- fix: `JSON.ARRINDEX` finds the last element of an array, and handles negative and out-of-range bounds as Redis does
-- fix: `JSON.SET` and `JSON.MSET` on a missing key with a path other than the root fail with `new objects must be created at the root`, instead of answering `OK` and storing nothing
-- fix: `CLIENT LIST TYPE` lists the clients of that type instead of raising `IndexError`, and invalid types and IDs get the error Redis answers
-- fix: `HSET`, `MSET` and other commands with an incomplete field-value pair fail with `wrong number of arguments for 'hset' command`, instead of `Wrong number of args calling Redis command from script`
-- fix: `GEORADIUS` and `GEORADIUSBYMEMBER` refuse `STORE`/`STOREDIST` along with `WITHDIST`, `WITHHASH` or `WITHCOORD`
-- fix: in Lua scripts, `cjson.encode({})` is `{}` instead of `[]`
-- fix: a Lua script reading a global that does not exist fails with `Script attempted to access nonexistent global variable`, instead of getting `nil`
-- fix: `XREAD` with `+` as the ID returns the last entry of the stream (#673)
-- fix: array commands (`AR*`) refuse negative and malformed indexes with `invalid array index`, even on a missing key, and accept every index up to 2^64-2
-- fix: `ARGETRANGE` refuses ranges longer than 1,000,000 items
-- fix: `ARSCAN` and `ARGREP` refuse a `LIMIT` that is not positive, and check their options on a missing key too
-- fix: `AROP ... AND` of three or more values no longer restarts from a later one, and `AND`/`OR`/`XOR` ignore values that are not numbers and keep large integers exact
-- fix: `AROP ... SUM`/`MIN`/`MAX` no longer raise a Python exception on `inf` and `nan`, and compute with the precision of Redis
-- fix: `AROP` checks its operation and arguments on a missing key too, where `USED` and `MATCH` return 0
-- fix: the insert cursor wraps around with the ring in `ARRING`, so `ARNEXT` and `ARINSERT` go on from the right index
-- fix: `ARRING` with another ring size keeps the latest items, in order, instead of the ones at the lowest indexes
-- fix: `ARLASTITEMS` walks back over the indexes from the last insert as Redis does, returns nothing for a count of 0 or less, and checks its options
-- fix: `ARGREP ... GLOB` supports negated sets such as `[^a]` and escapes, `*` matches newlines, and `NOCASE` is about ASCII letters only
-- fix: `ARGREP ... RE` matches a newline with `.`, and an invalid regular expression is a Redis error instead of a Python exception
-- fix: `ARINFO` refuses options other than `FULL`, and counts the slices of the array
-- fix: `TOPK.ADD` and `TOPK.INCRBY` no longer list an item twice when it is added again before the list is full
-- fix: `TOPK.*` commands handle colliding items as Redis does: an item that empties a bucket takes it over, equal counts
-  expel the listed item, and `TOPK.COUNT`, `TOPK.QUERY` and `TOPK.LIST` agree with Redis on items that lost their buckets
-- fix: TopK rows hash independently, so items no longer collide in every row at widths that are a power of two
-- fix: TopK commands no longer reseed or advance Python's global `random` generator
-- fix: the data of a client created without `server`, `host` or `path` is freed with the client, instead of staying in
-  memory until the process exits
-- perf: `ZPOPMIN` and `ZPOPMAX` take time in proportion to the count, instead of copying the whole sorted set
-- perf: `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` only visit the indexes they are asked for
+- fix(pubsub): on RESP3 connections, `execute_command("SUBSCRIBE", ...)` times out as with a real server, instead of
+  returning the confirmation, and `TcpFakeServer` sends pub/sub messages as push messages
+- fix(pubsub): unsubscribing without any subscription is confirmed instead of hanging, and shard channels are counted apart
+- fix(client): respect `socket_timeout` when no reply comes, except in blocking commands
+- fix(client): the data of a client created without `server`, `host` or `path` is freed with the client
+- fix(server): `CLIENT LIST TYPE` works, and rejects invalid types and IDs
+- fix(hash, string): `HSET`, `MSET` and the like report an incomplete field-value pair with Redis' error
+- fix(set): `SINTERCARD` returns 0 when any key is missing
+- fix(geo): `GEORADIUS` and `GEORADIUSBYMEMBER` refuse `STORE`/`STOREDIST` with `WITHDIST`, `WITHHASH` or `WITHCOORD`
+- fix(stream): `XREAD` with `+` as the ID returns the last entry (#673)
+- fix(scripting): `cjson.encode({})` is `{}`, and reading a nonexistent global is an error
+- fix(json): `JSON.ARRINDEX` handles the last element, and negative and out-of-range bounds
+- fix(json): `JSON.SET` and `JSON.MSET` refuse to create a key at a path other than the root
+- fix(array): `AR*` commands validate indexes, ranges, limits and options as Redis does, also on a missing key
+- fix(array): correct results from `AROP`, `ARRING`, `ARLASTITEMS`, `ARGREP` and `ARINFO` in edge cases
+- fix(topk): match Redis on repeated and colliding items, and leave Python's global `random` generator alone
+- perf: faster `ZPOPMIN`, `ZPOPMAX`, `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` on large keys
 
 ## v2.42.0 - 2026-12-21
 

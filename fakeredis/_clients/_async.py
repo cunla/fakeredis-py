@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import warnings
 from collections.abc import Iterable, Sequence
 from typing import Any
@@ -11,8 +12,12 @@ from fakeredis import _msgs as msgs
 from fakeredis._clients._base import FakeBaseConnectionMixin
 from fakeredis._clients._setup import build_client_kwds
 from fakeredis._core import FakeServer
+from fakeredis._helpers import PushMessage
 from fakeredis._socket import AsyncFakeSocket
 from fakeredis._typing import RaiseErrorTypes, Self, ServerType, VersionType
+
+# None is a reply (nil), so running out of time needs a marker of its own.
+_NO_RESPONSE = object()
 
 
 class FakeReader:
@@ -66,6 +71,7 @@ class FakeWriter:
 
 class FakeBaseAsyncConnection(FakeBaseConnectionMixin):
     _connection_error_class = redis_async.ConnectionError
+    _timeout_error_class: type[Exception] = redis_async.TimeoutError
 
     async def _connect(self) -> None:
         if not self._server.connected:
@@ -151,16 +157,41 @@ class FakeBaseAsyncConnection(FakeBaseConnectionMixin):
     async def _read_response(self, **kwargs: Any) -> Any:
         if not self._sock:
             raise self._connection_error_class(msgs.CONNECTION_ERROR_MSG)
+        requested_timeout: float | None = kwargs.get("timeout")
+        timeout = requested_timeout
+        if timeout is None and not self._sock._blocked:
+            # A blocking command (BLPOP and the like) is left to its own timeout, as it is on the sync client.
+            timeout = self.socket_timeout
+        elif timeout == math.inf:  # how redis-py>=8 asks to wait forever
+            timeout = None
+        loop = asyncio.get_running_loop()
+        deadline = None if timeout is None else loop.time() + timeout
+        while True:
+            response = await self._next_response(timeout, kwargs.get("disconnect_on_error", True))
+            if response is _NO_RESPONSE:
+                if requested_timeout is not None or self._sock is None:
+                    return None
+                raise self._timeout_error_class(self._timeout_message())
+            # Like the RESP3 parser of the client library: a push message is no reply to a command, so unless the caller
+            # (PubSub) asks for those, drop it and wait for the reply.
+            if kwargs.get("push_request", False) or not isinstance(response, PushMessage):
+                return response
+            if deadline is not None:
+                timeout = max(deadline - loop.time(), 0)
+
+    async def _next_response(self, timeout: float | None, disconnect_on_error: bool) -> Any:
+        """Take the next response off the queue, or _NO_RESPONSE if there is none within `timeout` seconds."""
+        if not self._sock:
+            raise self._connection_error_class(msgs.CONNECTION_ERROR_MSG)
         if not self._server.connected:
             try:
                 return self._sock.responses.get_nowait()
             except asyncio.QueueEmpty:
-                if kwargs.get("disconnect_on_error", True):
+                if disconnect_on_error:
                     await self.disconnect()
                 raise self._connection_error_class(msgs.CONNECTION_ERROR_MSG)
-        timeout: float | None = kwargs.pop("timeout", None)
         can_read = await self.can_read(timeout)
-        return await self._reader.read(0) if can_read and self._reader else None
+        return await self._reader.read(0) if can_read and self._reader else _NO_RESPONSE
 
 
 class FakeAsyncRedisConnection(FakeBaseAsyncConnection, redis_async.Connection):

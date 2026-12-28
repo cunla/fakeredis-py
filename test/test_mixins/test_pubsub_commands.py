@@ -14,6 +14,7 @@ import fakeredis
 from fakeredis._typing import ClientType
 
 from .. import testtools
+from ..conftest import ServerDetails
 from ..testtools import resp_conversion
 
 
@@ -506,3 +507,84 @@ def test_pubsub_shardchannels(r: ClientType):
         assert wait_for_message(p)["type"] == "ssubscribe"
     expected = [b"bar", b"baz", b"foo", b"quux"]
     assert all(channel in r.pubsub_shardchannels() for channel in expected)
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.parametrize(
+    "channels",
+    [
+        pytest.param(("foo",), id="single"),
+        # The example hypothesis found in test_joint
+        pytest.param(("", "H", b"x\xbaU\xb2\xce\x17\x8e6\xf2h", "©À,\x18\U001049be"), id="hypothesis"),
+    ],
+)
+def test_ssubscribe_with_execute_command(create_connection, channels: tuple[Any, ...]):
+    r = create_connection(db=2, socket_timeout=0.1)
+    try:
+        if testtools.get_protocol_version(r) == 2:
+            assert r.execute_command("ssubscribe", *channels) == [b"ssubscribe", channels[0].encode(), 1]
+        else:
+            # RESP3 confirms a subscription with push messages only. The client sets those aside and keeps waiting for a
+            # reply to the command, which never comes.
+            with pytest.raises((redis.TimeoutError, valkey.TimeoutError)):
+                r.execute_command("ssubscribe", *channels)
+    finally:
+        r.connection_pool.disconnect()
+
+
+def _pubsub_replies(r: ClientType, *commands: tuple[str, ...]) -> list[Any]:
+    """Send commands on one connection, reading one pub/sub message for each."""
+    conn = testtools.pool_get_connection(r.connection_pool)
+    # redis-py 4 has no push_request, and no RESP3 either
+    kwargs = {"push_request": True} if testtools.get_protocol_version(r) == 3 else {}
+    replies = []
+    try:
+        for command in commands:
+            conn.send_command(*command)
+            assert conn.can_read(timeout=2), f"no reply to {command}"
+            replies.append(conn.read_response(**kwargs))
+    finally:
+        conn.disconnect()
+        r.connection_pool.release(conn)
+    return replies
+
+
+def test_unsubscribe_without_subscriptions(r: ClientType):
+    assert _pubsub_replies(r, ("UNSUBSCRIBE",), ("PUNSUBSCRIBE",)) == [
+        [b"unsubscribe", None, 0],
+        [b"punsubscribe", None, 0],
+    ]
+
+
+def test_unsubscribe_counts_remaining_subscriptions(r: ClientType, real_server_details: ServerDetails):
+    # Dragonfly reports 0 whenever there was nothing to unsubscribe from.
+    remaining = 0 if real_server_details.server_type == "dragonfly" else 1
+    assert _pubsub_replies(r, ("SUBSCRIBE", "foo"), ("PUNSUBSCRIBE",), ("UNSUBSCRIBE",), ("UNSUBSCRIBE",)) == [
+        [b"subscribe", b"foo", 1],
+        [b"punsubscribe", None, remaining],
+        [b"unsubscribe", b"foo", 0],
+        [b"unsubscribe", None, 0],
+    ]
+
+
+@pytest.mark.unsupported_server_types("dragonfly")  # shard and plain channels share one namespace, and one count
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+def test_shard_subscriptions_are_counted_separately(r: ClientType):
+    assert _pubsub_replies(
+        r,
+        ("SUNSUBSCRIBE",),
+        ("SSUBSCRIBE", "shard"),
+        ("SUBSCRIBE", "foo"),
+        ("PSUBSCRIBE", "f*"),
+        ("SUNSUBSCRIBE",),
+        ("SUNSUBSCRIBE",),
+        ("UNSUBSCRIBE",),
+    ) == [
+        [b"sunsubscribe", None, 0],
+        [b"ssubscribe", b"shard", 1],
+        [b"subscribe", b"foo", 1],
+        [b"psubscribe", b"f*", 2],
+        [b"sunsubscribe", b"shard", 0],
+        [b"sunsubscribe", None, 0],
+        [b"unsubscribe", b"foo", 1],
+    ]
