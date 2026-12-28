@@ -155,9 +155,8 @@ class TransactionsCommandsMixin(CommandsMixinBase):
                 raise SimpleError(msgs.DRAGONFLY_NOT_IN_TRANSACTION_MSG.format("WATCH"))
             raise SimpleError(msgs.WATCH_INSIDE_MULTI_MSG)
         for key in keys:
-            if key not in self._watches:
-                self._watches.add((key.key, self._db))
-                self._db.add_watch(key.key, self)
+            self._watches.add((key.key, self._db))
+            self._db.add_watch(key.key, self)
         return OK
 
     def notify_watch(self) -> None:
