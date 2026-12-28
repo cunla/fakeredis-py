@@ -12,7 +12,8 @@ list. It maps the name of every implemented command, lowercase, to the fields of
     "acl_categories": [],           # as of Redis 6.0
     "tips": [],                     # as of Redis 7.0
     "key_specs": [],                # as of Redis 7.0
-    "subcommands": ["acl cat", ...] # as of Redis 7.0: the names of the entries of its subcommands
+    "subcommands": ["acl cat", ...], # as of Redis 7.0: the names of the entries of its subcommands
+    "since": [6, 0, 0]               # Redis version that added the command, null for module commands
   },
   "acl cat": {...},
   ...
@@ -28,6 +29,7 @@ import os
 from typing import Any
 
 from fakeredis._commands import SUPPORTED_COMMANDS
+from fakeredis._core._server import _create_version
 from scripts.generate_supported_commands_doc import download_commands
 
 THIS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)))
@@ -69,6 +71,13 @@ def key_specs_array(cmd_info: dict[str, Any]) -> list[Any]:
     return []
 
 
+def since_version(cmd_info: dict[str, Any]) -> list[int] | None:
+    """Module commands have none: their `since` is the module's release, not Redis'"""
+    if "since" not in cmd_info or cmd_info.get("module"):
+        return None
+    return list(_create_version(cmd_info["since"]))
+
+
 def get_command_info(cmd_name: str, all_commands: dict[str, Any]) -> dict[str, Any]:
     """The entry of `cmd_name`, without its subcommands"""
     print(f"Command {cmd_name}")
@@ -87,6 +96,7 @@ def get_command_info(cmd_name: str, all_commands: dict[str, Any]) -> dict[str, A
         "tips": [],
         "key_specs": key_specs_array(cmd_info),
         "subcommands": [],
+        "since": since_version(cmd_info),
     }
 
 
@@ -102,6 +112,7 @@ def container_command_info() -> dict[str, Any]:
         "tips": [],
         "key_specs": [],
         "subcommands": [],
+        "since": None,
     }
 
 

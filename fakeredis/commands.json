@@ -8,7 +8,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["acl cat", "acl deluser", "acl genpass", "acl getuser", "acl list", "acl load", "acl log", "acl save", "acl setuser", "acl users", "acl whoami"]
+    "subcommands": ["acl cat", "acl deluser", "acl genpass", "acl getuser", "acl list", "acl load", "acl log", "acl save", "acl setuser", "acl users", "acl whoami"],
+    "since": [6, 0, 0]
   },
   "acl cat": {
     "arity": -2,
@@ -19,7 +20,8 @@
     "acl_categories": ["@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "acl deluser": {
     "arity": -3,
@@ -30,7 +32,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "acl genpass": {
     "arity": -2,
@@ -41,7 +44,8 @@
     "acl_categories": ["@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "acl getuser": {
     "arity": 3,
@@ -52,7 +56,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "acl list": {
     "arity": 2,
@@ -63,7 +68,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "acl load": {
     "arity": 2,
@@ -74,7 +80,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "acl log": {
     "arity": -2,
@@ -85,7 +92,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "acl save": {
     "arity": 2,
@@ -96,7 +104,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "acl setuser": {
     "arity": -3,
@@ -107,7 +116,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "acl users": {
     "arity": 2,
@@ -118,7 +128,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "acl whoami": {
     "arity": 2,
@@ -129,7 +140,8 @@
     "acl_categories": ["@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "append": {
     "arity": 3,
@@ -140,7 +152,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "arcount": {
     "arity": 2,
@@ -151,7 +164,8 @@
     "acl_categories": ["@array", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "ardel": {
     "arity": -3,
@@ -162,7 +176,8 @@
     "acl_categories": ["@array", "@fast", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "ardelrange": {
     "arity": -4,
@@ -173,7 +188,8 @@
     "acl_categories": ["@array", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arget": {
     "arity": 3,
@@ -184,7 +200,8 @@
     "acl_categories": ["@array", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "argetrange": {
     "arity": 4,
@@ -195,7 +212,8 @@
     "acl_categories": ["@array", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "argrep": {
     "arity": -6,
@@ -206,7 +224,8 @@
     "acl_categories": ["@array", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arinfo": {
     "arity": -2,
@@ -217,7 +236,8 @@
     "acl_categories": ["@array", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arinsert": {
     "arity": -3,
@@ -228,7 +248,8 @@
     "acl_categories": ["@array", "@fast", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arlastitems": {
     "arity": -3,
@@ -239,7 +260,8 @@
     "acl_categories": ["@array", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arlen": {
     "arity": 2,
@@ -250,7 +272,8 @@
     "acl_categories": ["@array", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "armget": {
     "arity": -3,
@@ -261,7 +284,8 @@
     "acl_categories": ["@array", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "armset": {
     "arity": -4,
@@ -272,7 +296,8 @@
     "acl_categories": ["@array", "@fast", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arnext": {
     "arity": 2,
@@ -283,7 +308,8 @@
     "acl_categories": ["@array", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arop": {
     "arity": -5,
@@ -294,7 +320,8 @@
     "acl_categories": ["@array", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arring": {
     "arity": -4,
@@ -305,7 +332,8 @@
     "acl_categories": ["@array", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arscan": {
     "arity": -4,
@@ -316,7 +344,8 @@
     "acl_categories": ["@array", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arseek": {
     "arity": 3,
@@ -327,7 +356,8 @@
     "acl_categories": ["@array", "@fast", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "arset": {
     "arity": -4,
@@ -338,7 +368,8 @@
     "acl_categories": ["@array", "@fast", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "auth": {
     "arity": -2,
@@ -349,7 +380,8 @@
     "acl_categories": ["@connection", "@fast"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "bf.add": {
     "arity": 3,
@@ -360,7 +392,8 @@
     "acl_categories": ["@bloom", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "bf.card": {
     "arity": 2,
@@ -371,7 +404,8 @@
     "acl_categories": ["@bloom", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "bf.exists": {
     "arity": 3,
@@ -382,7 +416,8 @@
     "acl_categories": ["@bloom", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "bf.info": {
     "arity": -2,
@@ -393,7 +428,8 @@
     "acl_categories": ["@bloom", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "bf.insert": {
     "arity": -4,
@@ -404,7 +440,8 @@
     "acl_categories": ["@bloom", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "bf.loadchunk": {
     "arity": 4,
@@ -415,7 +452,8 @@
     "acl_categories": ["@bloom", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "bf.madd": {
     "arity": -3,
@@ -426,7 +464,8 @@
     "acl_categories": ["@bloom", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "bf.mexists": {
     "arity": -3,
@@ -437,7 +476,8 @@
     "acl_categories": ["@bloom", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "bf.reserve": {
     "arity": -4,
@@ -448,7 +488,8 @@
     "acl_categories": ["@bloom", "@fast", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "bf.scandump": {
     "arity": 3,
@@ -459,7 +500,8 @@
     "acl_categories": ["@bloom", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "bgsave": {
     "arity": -1,
@@ -470,7 +512,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "bitcount": {
     "arity": -2,
@@ -481,7 +524,8 @@
     "acl_categories": ["@bitmap", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "bitfield": {
     "arity": -2,
@@ -492,7 +536,8 @@
     "acl_categories": ["@bitmap", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 0]
   },
   "bitfield_ro": {
     "arity": -2,
@@ -503,7 +548,8 @@
     "acl_categories": ["@bitmap", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "bitop": {
     "arity": -4,
@@ -514,7 +560,8 @@
     "acl_categories": ["@bitmap", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "bitpos": {
     "arity": -3,
@@ -525,7 +572,8 @@
     "acl_categories": ["@bitmap", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 7]
   },
   "blmove": {
     "arity": 6,
@@ -536,7 +584,8 @@
     "acl_categories": ["@blocking", "@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "blmovem": {
     "arity": -6,
@@ -547,7 +596,8 @@
     "acl_categories": ["@blocking", "@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 10, 0]
   },
   "blmpop": {
     "arity": -5,
@@ -558,7 +608,8 @@
     "acl_categories": ["@blocking", "@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "blpop": {
     "arity": -3,
@@ -569,7 +620,8 @@
     "acl_categories": ["@blocking", "@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "brpop": {
     "arity": -3,
@@ -580,7 +632,8 @@
     "acl_categories": ["@blocking", "@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "brpoplpush": {
     "arity": 4,
@@ -591,7 +644,8 @@
     "acl_categories": ["@blocking", "@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "bzmpop": {
     "arity": -5,
@@ -602,7 +656,8 @@
     "acl_categories": ["@blocking", "@slow", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "bzpopmax": {
     "arity": -3,
@@ -613,7 +668,8 @@
     "acl_categories": ["@blocking", "@fast", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "bzpopmin": {
     "arity": -3,
@@ -624,7 +680,8 @@
     "acl_categories": ["@blocking", "@fast", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "cf.add": {
     "arity": 3,
@@ -635,7 +692,8 @@
     "acl_categories": ["@cuckoo", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.addnx": {
     "arity": 3,
@@ -646,7 +704,8 @@
     "acl_categories": ["@cuckoo", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.count": {
     "arity": 3,
@@ -657,7 +716,8 @@
     "acl_categories": ["@cuckoo", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.del": {
     "arity": 3,
@@ -668,7 +728,8 @@
     "acl_categories": ["@cuckoo", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.exists": {
     "arity": 3,
@@ -679,7 +740,8 @@
     "acl_categories": ["@cuckoo", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.info": {
     "arity": 2,
@@ -690,7 +752,8 @@
     "acl_categories": ["@cuckoo", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.insert": {
     "arity": -4,
@@ -701,7 +764,8 @@
     "acl_categories": ["@cuckoo", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.insertnx": {
     "arity": -4,
@@ -712,7 +776,8 @@
     "acl_categories": ["@cuckoo", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.loadchunk": {
     "arity": 4,
@@ -723,7 +788,8 @@
     "acl_categories": ["@cuckoo", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.mexists": {
     "arity": -3,
@@ -734,7 +800,8 @@
     "acl_categories": ["@cuckoo", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.reserve": {
     "arity": -3,
@@ -745,7 +812,8 @@
     "acl_categories": ["@cuckoo", "@fast", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cf.scandump": {
     "arity": 3,
@@ -756,7 +824,8 @@
     "acl_categories": ["@cuckoo", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "client": {
     "arity": -1,
@@ -767,7 +836,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["client getname", "client id", "client info", "client kill", "client list", "client no-evict", "client no-touch", "client pause", "client reply", "client setinfo", "client setname", "client unblock", "client unpause"]
+    "subcommands": ["client getname", "client id", "client info", "client kill", "client list", "client no-evict", "client no-touch", "client pause", "client reply", "client setinfo", "client setname", "client unblock", "client unpause"],
+    "since": [2, 4, 0]
   },
   "client getname": {
     "arity": 2,
@@ -778,7 +848,8 @@
     "acl_categories": ["@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 9]
   },
   "client id": {
     "arity": 2,
@@ -789,7 +860,8 @@
     "acl_categories": ["@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "client info": {
     "arity": 2,
@@ -800,7 +872,8 @@
     "acl_categories": ["@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "client kill": {
     "arity": -3,
@@ -811,7 +884,8 @@
     "acl_categories": ["@admin", "@connection", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 4, 0]
   },
   "client list": {
     "arity": -2,
@@ -822,7 +896,8 @@
     "acl_categories": ["@admin", "@connection", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 4, 0]
   },
   "client no-evict": {
     "arity": 3,
@@ -833,7 +908,8 @@
     "acl_categories": ["@admin", "@connection", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "client no-touch": {
     "arity": 3,
@@ -844,7 +920,8 @@
     "acl_categories": ["@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 2, 0]
   },
   "client pause": {
     "arity": -3,
@@ -855,7 +932,8 @@
     "acl_categories": ["@admin", "@connection", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 0, 0]
   },
   "client reply": {
     "arity": 3,
@@ -866,7 +944,8 @@
     "acl_categories": ["@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 0]
   },
   "client setinfo": {
     "arity": 4,
@@ -877,7 +956,8 @@
     "acl_categories": ["@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 2, 0]
   },
   "client setname": {
     "arity": 3,
@@ -888,7 +968,8 @@
     "acl_categories": ["@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 9]
   },
   "client unblock": {
     "arity": -3,
@@ -899,7 +980,8 @@
     "acl_categories": ["@admin", "@connection", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "client unpause": {
     "arity": 2,
@@ -910,7 +992,8 @@
     "acl_categories": ["@admin", "@connection", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "cms.incrby": {
     "arity": -4,
@@ -921,7 +1004,8 @@
     "acl_categories": ["@cms", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cms.info": {
     "arity": 2,
@@ -932,7 +1016,8 @@
     "acl_categories": ["@cms", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cms.initbydim": {
     "arity": -4,
@@ -943,7 +1028,8 @@
     "acl_categories": ["@cms", "@fast", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cms.initbyprob": {
     "arity": -4,
@@ -954,7 +1040,8 @@
     "acl_categories": ["@cms", "@fast", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cms.merge": {
     "arity": -4,
@@ -965,7 +1052,8 @@
     "acl_categories": ["@cms", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "cms.query": {
     "arity": -3,
@@ -976,7 +1064,8 @@
     "acl_categories": ["@cms", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "command": {
     "arity": -1,
@@ -987,7 +1076,8 @@
     "acl_categories": ["@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["command count", "command info"]
+    "subcommands": ["command count", "command info"],
+    "since": [2, 8, 13]
   },
   "command count": {
     "arity": 2,
@@ -998,7 +1088,8 @@
     "acl_categories": ["@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 13]
   },
   "command info": {
     "arity": -2,
@@ -1009,7 +1100,8 @@
     "acl_categories": ["@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 13]
   },
   "config": {
     "arity": -1,
@@ -1020,7 +1112,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["config get", "config set"]
+    "subcommands": ["config get", "config set"],
+    "since": [2, 0, 0]
   },
   "config get": {
     "arity": -3,
@@ -1031,7 +1124,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "config set": {
     "arity": -4,
@@ -1042,7 +1136,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "copy": {
     "arity": -3,
@@ -1053,7 +1148,8 @@
     "acl_categories": ["@keyspace", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "dbsize": {
     "arity": 1,
@@ -1064,7 +1160,8 @@
     "acl_categories": ["@fast", "@keyspace", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "decr": {
     "arity": 2,
@@ -1075,7 +1172,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "decrby": {
     "arity": 3,
@@ -1086,7 +1184,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "del": {
     "arity": -2,
@@ -1097,7 +1196,8 @@
     "acl_categories": ["@keyspace", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "delex": {
     "arity": -2,
@@ -1108,7 +1208,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 4, 0]
   },
   "digest": {
     "arity": 2,
@@ -1119,7 +1220,8 @@
     "acl_categories": ["@fast", "@read", "@string"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 4, 0]
   },
   "discard": {
     "arity": 1,
@@ -1130,7 +1232,8 @@
     "acl_categories": ["@fast", "@transaction"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "dump": {
     "arity": 2,
@@ -1141,7 +1244,8 @@
     "acl_categories": ["@keyspace", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "echo": {
     "arity": 2,
@@ -1152,7 +1256,8 @@
     "acl_categories": ["@connection", "@fast"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "eval": {
     "arity": -3,
@@ -1163,7 +1268,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "eval_ro": {
     "arity": -3,
@@ -1174,7 +1280,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "evalsha": {
     "arity": -3,
@@ -1185,7 +1292,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "exec": {
     "arity": 1,
@@ -1196,7 +1304,8 @@
     "acl_categories": ["@slow", "@transaction"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "exists": {
     "arity": -2,
@@ -1207,7 +1316,8 @@
     "acl_categories": ["@fast", "@keyspace", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "expire": {
     "arity": -3,
@@ -1218,7 +1328,8 @@
     "acl_categories": ["@fast", "@keyspace", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "expireat": {
     "arity": -3,
@@ -1229,7 +1340,8 @@
     "acl_categories": ["@fast", "@keyspace", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "expiretime": {
     "arity": 2,
@@ -1240,7 +1352,8 @@
     "acl_categories": ["@fast", "@keyspace", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "fcall": {
     "arity": -3,
@@ -1251,7 +1364,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "fcall_ro": {
     "arity": -3,
@@ -1262,7 +1376,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "flushall": {
     "arity": -1,
@@ -1273,7 +1388,8 @@
     "acl_categories": ["@dangerous", "@keyspace", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "flushdb": {
     "arity": -1,
@@ -1284,7 +1400,8 @@
     "acl_categories": ["@dangerous", "@keyspace", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "function": {
     "arity": -2,
@@ -1295,7 +1412,8 @@
     "acl_categories": ["@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["function delete", "function dump", "function flush", "function help", "function kill", "function list", "function load", "function restore", "function stats"]
+    "subcommands": ["function delete", "function dump", "function flush", "function help", "function kill", "function list", "function load", "function restore", "function stats"],
+    "since": [7, 0, 0]
   },
   "function delete": {
     "arity": 3,
@@ -1306,7 +1424,8 @@
     "acl_categories": ["@scripting", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "function dump": {
     "arity": 2,
@@ -1317,7 +1436,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "function flush": {
     "arity": -2,
@@ -1328,7 +1448,8 @@
     "acl_categories": ["@scripting", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "function help": {
     "arity": 2,
@@ -1339,7 +1460,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "function kill": {
     "arity": 2,
@@ -1350,7 +1472,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "function list": {
     "arity": -2,
@@ -1361,7 +1484,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "function load": {
     "arity": -3,
@@ -1372,7 +1496,8 @@
     "acl_categories": ["@scripting", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "function restore": {
     "arity": -3,
@@ -1383,7 +1508,8 @@
     "acl_categories": ["@scripting", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "function stats": {
     "arity": 2,
@@ -1394,7 +1520,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "geoadd": {
     "arity": -5,
@@ -1405,7 +1532,8 @@
     "acl_categories": ["@geo", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 0]
   },
   "geodist": {
     "arity": -4,
@@ -1416,7 +1544,8 @@
     "acl_categories": ["@geo", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 0]
   },
   "geohash": {
     "arity": -2,
@@ -1427,7 +1556,8 @@
     "acl_categories": ["@geo", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 0]
   },
   "geopos": {
     "arity": -2,
@@ -1438,7 +1568,8 @@
     "acl_categories": ["@geo", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 0]
   },
   "georadius": {
     "arity": -6,
@@ -1449,7 +1580,8 @@
     "acl_categories": ["@geo", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 0]
   },
   "georadius_ro": {
     "arity": -6,
@@ -1460,7 +1592,8 @@
     "acl_categories": ["@geo", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 10]
   },
   "georadiusbymember": {
     "arity": -5,
@@ -1471,7 +1604,8 @@
     "acl_categories": ["@geo", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 0]
   },
   "georadiusbymember_ro": {
     "arity": -5,
@@ -1482,7 +1616,8 @@
     "acl_categories": ["@geo", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 10]
   },
   "geosearch": {
     "arity": -7,
@@ -1493,7 +1628,8 @@
     "acl_categories": ["@geo", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "geosearchstore": {
     "arity": -8,
@@ -1504,7 +1640,8 @@
     "acl_categories": ["@geo", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "get": {
     "arity": 2,
@@ -1515,7 +1652,8 @@
     "acl_categories": ["@fast", "@read", "@string"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "getbit": {
     "arity": 3,
@@ -1526,7 +1664,8 @@
     "acl_categories": ["@bitmap", "@fast", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "getdel": {
     "arity": 2,
@@ -1537,7 +1676,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "getex": {
     "arity": -2,
@@ -1548,7 +1688,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "getrange": {
     "arity": 4,
@@ -1559,7 +1700,8 @@
     "acl_categories": ["@read", "@slow", "@string"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 4, 0]
   },
   "getset": {
     "arity": 3,
@@ -1570,7 +1712,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "hdel": {
     "arity": -3,
@@ -1581,7 +1724,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hello": {
     "arity": -1,
@@ -1592,7 +1736,8 @@
     "acl_categories": ["@connection", "@fast"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 0]
   },
   "hexists": {
     "arity": 3,
@@ -1603,7 +1748,8 @@
     "acl_categories": ["@fast", "@hash", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hexpire": {
     "arity": -6,
@@ -1614,7 +1760,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 4, 0]
   },
   "hexpireat": {
     "arity": -6,
@@ -1625,7 +1772,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 4, 0]
   },
   "hexpiretime": {
     "arity": -5,
@@ -1636,7 +1784,8 @@
     "acl_categories": ["@fast", "@hash", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 4, 0]
   },
   "hget": {
     "arity": 3,
@@ -1647,7 +1796,8 @@
     "acl_categories": ["@fast", "@hash", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hgetall": {
     "arity": 2,
@@ -1658,7 +1808,8 @@
     "acl_categories": ["@hash", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hgetdel": {
     "arity": -5,
@@ -1669,7 +1820,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 0, 0]
   },
   "hgetex": {
     "arity": -5,
@@ -1680,7 +1832,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 0, 0]
   },
   "himport": {
     "arity": -1,
@@ -1691,7 +1844,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["himport discard", "himport discardall", "himport prepare", "himport set"]
+    "subcommands": ["himport discard", "himport discardall", "himport prepare", "himport set"],
+    "since": [8, 10, 0]
   },
   "himport discard": {
     "arity": 3,
@@ -1702,7 +1856,8 @@
     "acl_categories": ["@hash", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 10, 0]
   },
   "himport discardall": {
     "arity": 2,
@@ -1713,7 +1868,8 @@
     "acl_categories": ["@hash", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 10, 0]
   },
   "himport prepare": {
     "arity": -4,
@@ -1724,7 +1880,8 @@
     "acl_categories": ["@hash", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 10, 0]
   },
   "himport set": {
     "arity": -5,
@@ -1735,7 +1892,8 @@
     "acl_categories": ["@hash", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 10, 0]
   },
   "hincrby": {
     "arity": 4,
@@ -1746,7 +1904,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hincrbyfloat": {
     "arity": 4,
@@ -1757,7 +1916,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "hkeys": {
     "arity": 2,
@@ -1768,7 +1928,8 @@
     "acl_categories": ["@hash", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hlen": {
     "arity": 2,
@@ -1779,7 +1940,8 @@
     "acl_categories": ["@fast", "@hash", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hmget": {
     "arity": -3,
@@ -1790,7 +1952,8 @@
     "acl_categories": ["@fast", "@hash", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hmset": {
     "arity": -4,
@@ -1801,7 +1964,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hpersist": {
     "arity": -5,
@@ -1812,7 +1976,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 4, 0]
   },
   "hpexpire": {
     "arity": -6,
@@ -1823,7 +1988,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 4, 0]
   },
   "hpexpireat": {
     "arity": -6,
@@ -1834,7 +2000,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 4, 0]
   },
   "hpexpiretime": {
     "arity": -5,
@@ -1845,7 +2012,8 @@
     "acl_categories": ["@fast", "@hash", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 4, 0]
   },
   "hpttl": {
     "arity": -5,
@@ -1856,7 +2024,8 @@
     "acl_categories": ["@fast", "@hash", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 4, 0]
   },
   "hrandfield": {
     "arity": -2,
@@ -1867,7 +2036,8 @@
     "acl_categories": ["@hash", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "hscan": {
     "arity": -3,
@@ -1878,7 +2048,8 @@
     "acl_categories": ["@hash", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 0]
   },
   "hset": {
     "arity": -4,
@@ -1889,7 +2060,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hsetex": {
     "arity": -6,
@@ -1900,7 +2072,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 0, 0]
   },
   "hsetnx": {
     "arity": 4,
@@ -1911,7 +2084,8 @@
     "acl_categories": ["@fast", "@hash", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "hstrlen": {
     "arity": 3,
@@ -1922,7 +2096,8 @@
     "acl_categories": ["@fast", "@hash", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 0]
   },
   "httl": {
     "arity": -5,
@@ -1933,7 +2108,8 @@
     "acl_categories": ["@fast", "@hash", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 4, 0]
   },
   "hvals": {
     "arity": 2,
@@ -1944,7 +2120,8 @@
     "acl_categories": ["@hash", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "incr": {
     "arity": 2,
@@ -1955,7 +2132,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "incrby": {
     "arity": 3,
@@ -1966,7 +2144,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "incrbyfloat": {
     "arity": 3,
@@ -1977,7 +2156,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "increx": {
     "arity": -2,
@@ -1988,7 +2168,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "info": {
     "arity": -1,
@@ -1999,7 +2180,8 @@
     "acl_categories": ["@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "json.arrappend": {
     "arity": -3,
@@ -2010,7 +2192,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.arrindex": {
     "arity": -4,
@@ -2021,7 +2204,8 @@
     "acl_categories": ["@json", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.arrinsert": {
     "arity": -5,
@@ -2032,7 +2216,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.arrlen": {
     "arity": -2,
@@ -2043,7 +2228,8 @@
     "acl_categories": ["@json", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.arrpop": {
     "arity": -2,
@@ -2054,7 +2240,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.arrtrim": {
     "arity": 5,
@@ -2065,7 +2252,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.clear": {
     "arity": -2,
@@ -2076,7 +2264,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.del": {
     "arity": -2,
@@ -2087,7 +2276,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.forget": {
     "arity": -2,
@@ -2098,7 +2288,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.get": {
     "arity": -2,
@@ -2109,7 +2300,8 @@
     "acl_categories": ["@json", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.merge": {
     "arity": -4,
@@ -2120,7 +2312,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.mget": {
     "arity": -3,
@@ -2131,7 +2324,8 @@
     "acl_categories": ["@json", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.mset": {
     "arity": -4,
@@ -2142,7 +2336,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.numincrby": {
     "arity": 4,
@@ -2153,7 +2348,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.nummultby": {
     "arity": 4,
@@ -2164,7 +2360,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.numpowby": {
     "arity": 4,
@@ -2175,7 +2372,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.objkeys": {
     "arity": -2,
@@ -2186,7 +2384,8 @@
     "acl_categories": ["@json", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.objlen": {
     "arity": -2,
@@ -2197,7 +2396,8 @@
     "acl_categories": ["@json", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.set": {
     "arity": -4,
@@ -2208,7 +2408,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.strappend": {
     "arity": -3,
@@ -2219,7 +2420,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.strlen": {
     "arity": -2,
@@ -2230,7 +2432,8 @@
     "acl_categories": ["@json", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.toggle": {
     "arity": 3,
@@ -2241,7 +2444,8 @@
     "acl_categories": ["@json", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "json.type": {
     "arity": -2,
@@ -2252,7 +2456,8 @@
     "acl_categories": ["@json", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "keys": {
     "arity": 2,
@@ -2263,7 +2468,8 @@
     "acl_categories": ["@dangerous", "@keyspace", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "lastsave": {
     "arity": 1,
@@ -2274,7 +2480,8 @@
     "acl_categories": ["@admin", "@dangerous", "@fast"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "lcs": {
     "arity": -3,
@@ -2285,7 +2492,8 @@
     "acl_categories": ["@read", "@slow", "@string"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "lindex": {
     "arity": 3,
@@ -2296,7 +2504,8 @@
     "acl_categories": ["@list", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "linsert": {
     "arity": 5,
@@ -2307,7 +2516,8 @@
     "acl_categories": ["@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "llen": {
     "arity": 2,
@@ -2318,7 +2528,8 @@
     "acl_categories": ["@fast", "@list", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "lmove": {
     "arity": 5,
@@ -2329,7 +2540,8 @@
     "acl_categories": ["@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "lmovem": {
     "arity": -5,
@@ -2340,7 +2552,8 @@
     "acl_categories": ["@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 10, 0]
   },
   "lmpop": {
     "arity": -4,
@@ -2351,7 +2564,8 @@
     "acl_categories": ["@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "lpop": {
     "arity": -2,
@@ -2362,7 +2576,8 @@
     "acl_categories": ["@fast", "@list", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "lpos": {
     "arity": -3,
@@ -2373,7 +2588,8 @@
     "acl_categories": ["@list", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 0, 6]
   },
   "lpush": {
     "arity": -3,
@@ -2384,7 +2600,8 @@
     "acl_categories": ["@fast", "@list", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "lpushx": {
     "arity": -3,
@@ -2395,7 +2612,8 @@
     "acl_categories": ["@fast", "@list", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "lrange": {
     "arity": 4,
@@ -2406,7 +2624,8 @@
     "acl_categories": ["@list", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "lrem": {
     "arity": 4,
@@ -2417,7 +2636,8 @@
     "acl_categories": ["@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "lset": {
     "arity": 4,
@@ -2428,7 +2648,8 @@
     "acl_categories": ["@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "ltrim": {
     "arity": 4,
@@ -2439,7 +2660,8 @@
     "acl_categories": ["@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "mget": {
     "arity": -2,
@@ -2450,7 +2672,8 @@
     "acl_categories": ["@fast", "@read", "@string"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "move": {
     "arity": 3,
@@ -2461,7 +2684,8 @@
     "acl_categories": ["@fast", "@keyspace", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "mset": {
     "arity": -3,
@@ -2472,7 +2696,8 @@
     "acl_categories": ["@slow", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 1]
   },
   "msetex": {
     "arity": -4,
@@ -2483,7 +2708,8 @@
     "acl_categories": ["@slow", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 4, 0]
   },
   "msetnx": {
     "arity": -3,
@@ -2494,7 +2720,8 @@
     "acl_categories": ["@slow", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 1]
   },
   "multi": {
     "arity": 1,
@@ -2505,7 +2732,8 @@
     "acl_categories": ["@fast", "@transaction"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "persist": {
     "arity": 2,
@@ -2516,7 +2744,8 @@
     "acl_categories": ["@fast", "@keyspace", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "pexpire": {
     "arity": -3,
@@ -2527,7 +2756,8 @@
     "acl_categories": ["@fast", "@keyspace", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "pexpireat": {
     "arity": -3,
@@ -2538,7 +2768,8 @@
     "acl_categories": ["@fast", "@keyspace", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "pexpiretime": {
     "arity": 2,
@@ -2549,7 +2780,8 @@
     "acl_categories": ["@fast", "@keyspace", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "pfadd": {
     "arity": -2,
@@ -2560,7 +2792,8 @@
     "acl_categories": ["@fast", "@hyperloglog", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 9]
   },
   "pfcount": {
     "arity": -2,
@@ -2571,7 +2804,8 @@
     "acl_categories": ["@hyperloglog", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 9]
   },
   "pfmerge": {
     "arity": -2,
@@ -2582,7 +2816,8 @@
     "acl_categories": ["@hyperloglog", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 9]
   },
   "ping": {
     "arity": -1,
@@ -2593,7 +2828,8 @@
     "acl_categories": ["@connection", "@fast"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "psetex": {
     "arity": 4,
@@ -2604,7 +2840,8 @@
     "acl_categories": ["@slow", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "psubscribe": {
     "arity": -2,
@@ -2615,7 +2852,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "pttl": {
     "arity": 2,
@@ -2626,7 +2864,8 @@
     "acl_categories": ["@fast", "@keyspace", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "publish": {
     "arity": 3,
@@ -2637,7 +2876,8 @@
     "acl_categories": ["@fast", "@pubsub"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "pubsub": {
     "arity": -2,
@@ -2648,7 +2888,8 @@
     "acl_categories": ["@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["pubsub channels", "pubsub help", "pubsub numpat", "pubsub numsub", "pubsub shardchannels", "pubsub shardnumsub"]
+    "subcommands": ["pubsub channels", "pubsub help", "pubsub numpat", "pubsub numsub", "pubsub shardchannels", "pubsub shardnumsub"],
+    "since": [2, 8, 0]
   },
   "pubsub channels": {
     "arity": -2,
@@ -2659,7 +2900,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 0]
   },
   "pubsub help": {
     "arity": 2,
@@ -2670,7 +2912,8 @@
     "acl_categories": ["@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "pubsub numpat": {
     "arity": 2,
@@ -2681,7 +2924,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 0]
   },
   "pubsub numsub": {
     "arity": -2,
@@ -2692,7 +2936,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 0]
   },
   "pubsub shardchannels": {
     "arity": -2,
@@ -2703,7 +2948,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "pubsub shardnumsub": {
     "arity": -2,
@@ -2714,7 +2960,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "punsubscribe": {
     "arity": -1,
@@ -2725,7 +2972,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "randomkey": {
     "arity": 1,
@@ -2736,7 +2984,8 @@
     "acl_categories": ["@keyspace", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "rename": {
     "arity": 3,
@@ -2747,7 +2996,8 @@
     "acl_categories": ["@keyspace", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "renamenx": {
     "arity": 3,
@@ -2758,7 +3008,8 @@
     "acl_categories": ["@fast", "@keyspace", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "reset": {
     "arity": 1,
@@ -2769,7 +3020,8 @@
     "acl_categories": ["@connection", "@fast"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "restore": {
     "arity": -4,
@@ -2780,7 +3032,8 @@
     "acl_categories": ["@dangerous", "@keyspace", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "rpop": {
     "arity": -2,
@@ -2791,7 +3044,8 @@
     "acl_categories": ["@fast", "@list", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "rpoplpush": {
     "arity": 3,
@@ -2802,7 +3056,8 @@
     "acl_categories": ["@list", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "rpush": {
     "arity": -3,
@@ -2813,7 +3068,8 @@
     "acl_categories": ["@fast", "@list", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "rpushx": {
     "arity": -3,
@@ -2824,7 +3080,8 @@
     "acl_categories": ["@fast", "@list", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "sadd": {
     "arity": -3,
@@ -2835,7 +3092,8 @@
     "acl_categories": ["@fast", "@set", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "save": {
     "arity": 1,
@@ -2846,7 +3104,8 @@
     "acl_categories": ["@admin", "@dangerous", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "scan": {
     "arity": -2,
@@ -2857,7 +3116,8 @@
     "acl_categories": ["@keyspace", "@read", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 0]
   },
   "scard": {
     "arity": 2,
@@ -2868,7 +3128,8 @@
     "acl_categories": ["@fast", "@read", "@set"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "script": {
     "arity": -2,
@@ -2879,7 +3140,8 @@
     "acl_categories": ["@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["script exists", "script flush", "script help", "script load"]
+    "subcommands": ["script exists", "script flush", "script help", "script load"],
+    "since": [2, 6, 0]
   },
   "script exists": {
     "arity": -3,
@@ -2890,7 +3152,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "script flush": {
     "arity": -2,
@@ -2901,7 +3164,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "script help": {
     "arity": 2,
@@ -2912,7 +3176,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "script load": {
     "arity": 3,
@@ -2923,7 +3188,8 @@
     "acl_categories": ["@scripting", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "sdiff": {
     "arity": -2,
@@ -2934,7 +3200,8 @@
     "acl_categories": ["@read", "@set", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "sdiffcard": {
     "arity": -3,
@@ -2945,7 +3212,8 @@
     "acl_categories": ["@read", "@set", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 10, 0]
   },
   "sdiffstore": {
     "arity": -3,
@@ -2956,7 +3224,8 @@
     "acl_categories": ["@set", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "select": {
     "arity": 2,
@@ -2967,7 +3236,8 @@
     "acl_categories": ["@connection", "@fast"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "set": {
     "arity": -3,
@@ -2978,7 +3248,8 @@
     "acl_categories": ["@slow", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "setbit": {
     "arity": 4,
@@ -2989,7 +3260,8 @@
     "acl_categories": ["@bitmap", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "setex": {
     "arity": 4,
@@ -3000,7 +3272,8 @@
     "acl_categories": ["@slow", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "setnx": {
     "arity": 3,
@@ -3011,7 +3284,8 @@
     "acl_categories": ["@fast", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "setrange": {
     "arity": 4,
@@ -3022,7 +3296,8 @@
     "acl_categories": ["@slow", "@string", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "sinter": {
     "arity": -2,
@@ -3033,7 +3308,8 @@
     "acl_categories": ["@read", "@set", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "sintercard": {
     "arity": -3,
@@ -3044,7 +3320,8 @@
     "acl_categories": ["@read", "@set", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "sinterstore": {
     "arity": -3,
@@ -3055,7 +3332,8 @@
     "acl_categories": ["@set", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "sismember": {
     "arity": 3,
@@ -3066,7 +3344,8 @@
     "acl_categories": ["@fast", "@read", "@set"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "smembers": {
     "arity": 2,
@@ -3077,7 +3356,8 @@
     "acl_categories": ["@read", "@set", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "smismember": {
     "arity": -3,
@@ -3088,7 +3368,8 @@
     "acl_categories": ["@fast", "@read", "@set"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "smove": {
     "arity": 4,
@@ -3099,7 +3380,8 @@
     "acl_categories": ["@fast", "@set", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "sort": {
     "arity": -2,
@@ -3110,7 +3392,8 @@
     "acl_categories": ["@dangerous", "@list", "@set", "@slow", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "sort_ro": {
     "arity": -2,
@@ -3121,7 +3404,8 @@
     "acl_categories": ["@dangerous", "@list", "@read", "@set", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "spop": {
     "arity": -2,
@@ -3132,7 +3416,8 @@
     "acl_categories": ["@fast", "@set", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "spublish": {
     "arity": 3,
@@ -3143,7 +3428,8 @@
     "acl_categories": ["@fast", "@pubsub"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "srandmember": {
     "arity": -2,
@@ -3154,7 +3440,8 @@
     "acl_categories": ["@read", "@set", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "srem": {
     "arity": -3,
@@ -3165,7 +3452,8 @@
     "acl_categories": ["@fast", "@set", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "sscan": {
     "arity": -3,
@@ -3176,7 +3464,8 @@
     "acl_categories": ["@read", "@set", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 0]
   },
   "ssubscribe": {
     "arity": -2,
@@ -3187,7 +3476,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "strlen": {
     "arity": 2,
@@ -3198,7 +3488,8 @@
     "acl_categories": ["@fast", "@read", "@string"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "subscribe": {
     "arity": -2,
@@ -3209,7 +3500,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "substr": {
     "arity": 4,
@@ -3220,7 +3512,8 @@
     "acl_categories": ["@read", "@slow", "@string"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "sunion": {
     "arity": -2,
@@ -3231,7 +3524,8 @@
     "acl_categories": ["@read", "@set", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "sunioncard": {
     "arity": -3,
@@ -3242,7 +3536,8 @@
     "acl_categories": ["@read", "@set", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 10, 0]
   },
   "sunionstore": {
     "arity": -3,
@@ -3253,7 +3548,8 @@
     "acl_categories": ["@set", "@slow", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "sunsubscribe": {
     "arity": -1,
@@ -3264,7 +3560,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "swapdb": {
     "arity": 3,
@@ -3275,7 +3572,8 @@
     "acl_categories": ["@dangerous", "@fast", "@keyspace", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [4, 0, 0]
   },
   "tdigest.add": {
     "arity": -3,
@@ -3286,7 +3584,8 @@
     "acl_categories": ["@tdigest", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.byrank": {
     "arity": -3,
@@ -3297,7 +3596,8 @@
     "acl_categories": ["@fast", "@read", "@tdigest"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.byrevrank": {
     "arity": -3,
@@ -3308,7 +3608,8 @@
     "acl_categories": ["@fast", "@read", "@tdigest"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.cdf": {
     "arity": -3,
@@ -3319,7 +3620,8 @@
     "acl_categories": ["@fast", "@read", "@tdigest"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.create": {
     "arity": -2,
@@ -3330,7 +3632,8 @@
     "acl_categories": ["@fast", "@tdigest", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.info": {
     "arity": 2,
@@ -3341,7 +3644,8 @@
     "acl_categories": ["@fast", "@read", "@tdigest"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.max": {
     "arity": 2,
@@ -3352,7 +3656,8 @@
     "acl_categories": ["@fast", "@read", "@tdigest"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.merge": {
     "arity": -4,
@@ -3363,7 +3668,8 @@
     "acl_categories": ["@tdigest", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.min": {
     "arity": 2,
@@ -3374,7 +3680,8 @@
     "acl_categories": ["@fast", "@read", "@tdigest"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.quantile": {
     "arity": -3,
@@ -3385,7 +3692,8 @@
     "acl_categories": ["@fast", "@read", "@tdigest"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.rank": {
     "arity": -3,
@@ -3396,7 +3704,8 @@
     "acl_categories": ["@fast", "@read", "@tdigest"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.reset": {
     "arity": 2,
@@ -3407,7 +3716,8 @@
     "acl_categories": ["@fast", "@tdigest", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.revrank": {
     "arity": -3,
@@ -3418,7 +3728,8 @@
     "acl_categories": ["@fast", "@read", "@tdigest"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "tdigest.trimmed_mean": {
     "arity": 4,
@@ -3429,7 +3740,8 @@
     "acl_categories": ["@read", "@tdigest"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "time": {
     "arity": 1,
@@ -3440,7 +3752,8 @@
     "acl_categories": ["@fast"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 6, 0]
   },
   "topk.add": {
     "arity": -3,
@@ -3451,7 +3764,8 @@
     "acl_categories": ["@topk", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "topk.count": {
     "arity": -3,
@@ -3462,7 +3776,8 @@
     "acl_categories": ["@read", "@topk"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "topk.incrby": {
     "arity": -4,
@@ -3473,7 +3788,8 @@
     "acl_categories": ["@topk", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "topk.info": {
     "arity": 2,
@@ -3484,7 +3800,8 @@
     "acl_categories": ["@fast", "@read", "@topk"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "topk.list": {
     "arity": -2,
@@ -3495,7 +3812,8 @@
     "acl_categories": ["@read", "@topk"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "topk.query": {
     "arity": -3,
@@ -3506,7 +3824,8 @@
     "acl_categories": ["@read", "@topk"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "topk.reserve": {
     "arity": -3,
@@ -3517,7 +3836,8 @@
     "acl_categories": ["@fast", "@topk", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "touch": {
     "arity": -2,
@@ -3528,7 +3848,8 @@
     "acl_categories": ["@fast", "@keyspace", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 2, 1]
   },
   "ts.add": {
     "arity": -4,
@@ -3539,7 +3860,8 @@
     "acl_categories": ["@timeseries", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.alter": {
     "arity": -2,
@@ -3550,7 +3872,8 @@
     "acl_categories": ["@timeseries", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.create": {
     "arity": -2,
@@ -3561,7 +3884,8 @@
     "acl_categories": ["@fast", "@timeseries", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.createrule": {
     "arity": -6,
@@ -3572,7 +3896,8 @@
     "acl_categories": ["@timeseries", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.decrby": {
     "arity": -3,
@@ -3583,7 +3908,8 @@
     "acl_categories": ["@timeseries", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.del": {
     "arity": 4,
@@ -3594,7 +3920,8 @@
     "acl_categories": ["@timeseries", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.deleterule": {
     "arity": 3,
@@ -3605,7 +3932,8 @@
     "acl_categories": ["@fast", "@timeseries", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.get": {
     "arity": -2,
@@ -3616,7 +3944,8 @@
     "acl_categories": ["@fast", "@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.incrby": {
     "arity": -3,
@@ -3627,7 +3956,8 @@
     "acl_categories": ["@timeseries", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.info": {
     "arity": -2,
@@ -3638,7 +3968,8 @@
     "acl_categories": ["@fast", "@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.madd": {
     "arity": -4,
@@ -3649,7 +3980,8 @@
     "acl_categories": ["@timeseries", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.mget": {
     "arity": -3,
@@ -3660,7 +3992,8 @@
     "acl_categories": ["@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.mrange": {
     "arity": -4,
@@ -3671,7 +4004,8 @@
     "acl_categories": ["@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.mrevrange": {
     "arity": -4,
@@ -3682,7 +4016,8 @@
     "acl_categories": ["@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.nrange": {
     "arity": -5,
@@ -3693,7 +4028,8 @@
     "acl_categories": ["@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.nrevrange": {
     "arity": -5,
@@ -3704,7 +4040,8 @@
     "acl_categories": ["@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.queryindex": {
     "arity": -2,
@@ -3715,7 +4052,8 @@
     "acl_categories": ["@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.querylabels": {
     "arity": -2,
@@ -3726,7 +4064,8 @@
     "acl_categories": ["@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.range": {
     "arity": -4,
@@ -3737,7 +4076,8 @@
     "acl_categories": ["@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.read": {
     "arity": -3,
@@ -3748,7 +4088,8 @@
     "acl_categories": ["@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ts.revrange": {
     "arity": -4,
@@ -3759,7 +4100,8 @@
     "acl_categories": ["@read", "@timeseries"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "ttl": {
     "arity": 2,
@@ -3770,7 +4112,8 @@
     "acl_categories": ["@fast", "@keyspace", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "type": {
     "arity": 2,
@@ -3781,7 +4124,8 @@
     "acl_categories": ["@fast", "@keyspace", "@read"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 0]
   },
   "unlink": {
     "arity": -2,
@@ -3792,7 +4136,8 @@
     "acl_categories": ["@fast", "@keyspace", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [4, 0, 0]
   },
   "unsubscribe": {
     "arity": -1,
@@ -3803,7 +4148,8 @@
     "acl_categories": ["@pubsub", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "unwatch": {
     "arity": 1,
@@ -3814,7 +4160,8 @@
     "acl_categories": ["@fast", "@transaction"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "vadd": {
     "arity": -5,
@@ -3825,7 +4172,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vcard": {
     "arity": 2,
@@ -3836,7 +4184,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vdim": {
     "arity": 2,
@@ -3847,7 +4196,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vemb": {
     "arity": -3,
@@ -3858,7 +4208,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vgetattr": {
     "arity": 3,
@@ -3869,7 +4220,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vinfo": {
     "arity": 2,
@@ -3880,7 +4232,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vismember": {
     "arity": 3,
@@ -3891,7 +4244,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vlinks": {
     "arity": -3,
@@ -3902,7 +4256,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vrandmember": {
     "arity": -2,
@@ -3913,7 +4268,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vrange": {
     "arity": -4,
@@ -3924,7 +4280,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vrem": {
     "arity": 3,
@@ -3935,7 +4292,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vsetattr": {
     "arity": 4,
@@ -3946,7 +4304,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "vsim": {
     "arity": -4,
@@ -3957,7 +4316,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": null
   },
   "wait": {
     "arity": 3,
@@ -3968,7 +4328,8 @@
     "acl_categories": ["@blocking", "@connection", "@slow"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [3, 0, 0]
   },
   "watch": {
     "arity": -2,
@@ -3979,7 +4340,8 @@
     "acl_categories": ["@fast", "@transaction"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "xack": {
     "arity": -4,
@@ -3990,7 +4352,8 @@
     "acl_categories": ["@fast", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xackdel": {
     "arity": -6,
@@ -4001,7 +4364,8 @@
     "acl_categories": ["@fast", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 2, 0]
   },
   "xadd": {
     "arity": -5,
@@ -4012,7 +4376,8 @@
     "acl_categories": ["@fast", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xautoclaim": {
     "arity": -6,
@@ -4023,7 +4388,8 @@
     "acl_categories": ["@fast", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "xcfgset": {
     "arity": -2,
@@ -4034,7 +4400,8 @@
     "acl_categories": ["@fast", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 6, 0]
   },
   "xclaim": {
     "arity": -6,
@@ -4045,7 +4412,8 @@
     "acl_categories": ["@fast", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xdel": {
     "arity": -3,
@@ -4056,7 +4424,8 @@
     "acl_categories": ["@fast", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xdelex": {
     "arity": -5,
@@ -4067,7 +4436,8 @@
     "acl_categories": ["@fast", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 2, 0]
   },
   "xgroup": {
     "arity": -1,
@@ -4078,7 +4448,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["xgroup create", "xgroup createconsumer", "xgroup delconsumer", "xgroup destroy", "xgroup setid"]
+    "subcommands": ["xgroup create", "xgroup createconsumer", "xgroup delconsumer", "xgroup destroy", "xgroup setid"],
+    "since": [5, 0, 0]
   },
   "xgroup create": {
     "arity": -5,
@@ -4089,7 +4460,8 @@
     "acl_categories": ["@slow", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xgroup createconsumer": {
     "arity": 5,
@@ -4100,7 +4472,8 @@
     "acl_categories": ["@slow", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "xgroup delconsumer": {
     "arity": 5,
@@ -4111,7 +4484,8 @@
     "acl_categories": ["@slow", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xgroup destroy": {
     "arity": 4,
@@ -4122,7 +4496,8 @@
     "acl_categories": ["@slow", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xgroup setid": {
     "arity": -5,
@@ -4133,7 +4508,8 @@
     "acl_categories": ["@slow", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xidmprecord": {
     "arity": 5,
@@ -4144,7 +4520,8 @@
     "acl_categories": ["@fast", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 6, 2]
   },
   "xinfo": {
     "arity": -1,
@@ -4155,7 +4532,8 @@
     "acl_categories": [],
     "tips": [],
     "key_specs": [],
-    "subcommands": ["xinfo consumers", "xinfo groups", "xinfo stream"]
+    "subcommands": ["xinfo consumers", "xinfo groups", "xinfo stream"],
+    "since": [5, 0, 0]
   },
   "xinfo consumers": {
     "arity": 4,
@@ -4166,7 +4544,8 @@
     "acl_categories": ["@read", "@slow", "@stream"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xinfo groups": {
     "arity": 3,
@@ -4177,7 +4556,8 @@
     "acl_categories": ["@read", "@slow", "@stream"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xinfo stream": {
     "arity": -3,
@@ -4188,7 +4568,8 @@
     "acl_categories": ["@read", "@slow", "@stream"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xlen": {
     "arity": 2,
@@ -4199,7 +4580,8 @@
     "acl_categories": ["@fast", "@read", "@stream"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xnack": {
     "arity": -7,
@@ -4210,7 +4592,8 @@
     "acl_categories": ["@fast", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [8, 8, 0]
   },
   "xpending": {
     "arity": -3,
@@ -4221,7 +4604,8 @@
     "acl_categories": ["@read", "@slow", "@stream"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xrange": {
     "arity": -4,
@@ -4232,7 +4616,8 @@
     "acl_categories": ["@read", "@slow", "@stream"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xread": {
     "arity": -4,
@@ -4243,7 +4628,8 @@
     "acl_categories": ["@blocking", "@read", "@slow", "@stream"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xreadgroup": {
     "arity": -7,
@@ -4254,7 +4640,8 @@
     "acl_categories": ["@blocking", "@slow", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xrevrange": {
     "arity": -4,
@@ -4265,7 +4652,8 @@
     "acl_categories": ["@read", "@slow", "@stream"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "xtrim": {
     "arity": -4,
@@ -4276,7 +4664,8 @@
     "acl_categories": ["@slow", "@stream", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "zadd": {
     "arity": -4,
@@ -4287,7 +4676,8 @@
     "acl_categories": ["@fast", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "zcard": {
     "arity": 2,
@@ -4298,7 +4688,8 @@
     "acl_categories": ["@fast", "@read", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "zcount": {
     "arity": 4,
@@ -4309,7 +4700,8 @@
     "acl_categories": ["@fast", "@read", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "zdiff": {
     "arity": -3,
@@ -4320,7 +4712,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "zdiffstore": {
     "arity": -4,
@@ -4331,7 +4724,8 @@
     "acl_categories": ["@slow", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "zincrby": {
     "arity": 4,
@@ -4342,7 +4736,8 @@
     "acl_categories": ["@fast", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "zinter": {
     "arity": -3,
@@ -4353,7 +4748,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "zintercard": {
     "arity": -3,
@@ -4364,7 +4760,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "zinterstore": {
     "arity": -4,
@@ -4375,7 +4772,8 @@
     "acl_categories": ["@slow", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "zlexcount": {
     "arity": 4,
@@ -4386,7 +4784,8 @@
     "acl_categories": ["@fast", "@read", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 9]
   },
   "zmpop": {
     "arity": -4,
@@ -4397,7 +4796,8 @@
     "acl_categories": ["@slow", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [7, 0, 0]
   },
   "zmscore": {
     "arity": -3,
@@ -4408,7 +4808,8 @@
     "acl_categories": ["@fast", "@read", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "zpopmax": {
     "arity": -2,
@@ -4419,7 +4820,8 @@
     "acl_categories": ["@fast", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "zpopmin": {
     "arity": -2,
@@ -4430,7 +4832,8 @@
     "acl_categories": ["@fast", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [5, 0, 0]
   },
   "zrandmember": {
     "arity": -2,
@@ -4441,7 +4844,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "zrange": {
     "arity": -4,
@@ -4452,7 +4856,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "zrangebylex": {
     "arity": -4,
@@ -4463,7 +4868,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 9]
   },
   "zrangebyscore": {
     "arity": -4,
@@ -4474,7 +4880,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 0, 5]
   },
   "zrangestore": {
     "arity": -5,
@@ -4485,7 +4892,8 @@
     "acl_categories": ["@slow", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "zrank": {
     "arity": -3,
@@ -4496,7 +4904,8 @@
     "acl_categories": ["@fast", "@read", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "zrem": {
     "arity": -3,
@@ -4507,7 +4916,8 @@
     "acl_categories": ["@fast", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "zremrangebylex": {
     "arity": 4,
@@ -4518,7 +4928,8 @@
     "acl_categories": ["@slow", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 9]
   },
   "zremrangebyrank": {
     "arity": 4,
@@ -4529,7 +4940,8 @@
     "acl_categories": ["@slow", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "zremrangebyscore": {
     "arity": 4,
@@ -4540,7 +4952,8 @@
     "acl_categories": ["@slow", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "zrevrange": {
     "arity": -4,
@@ -4551,7 +4964,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "zrevrangebylex": {
     "arity": -4,
@@ -4562,7 +4976,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 9]
   },
   "zrevrangebyscore": {
     "arity": -4,
@@ -4573,7 +4988,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 2, 0]
   },
   "zrevrank": {
     "arity": -3,
@@ -4584,7 +5000,8 @@
     "acl_categories": ["@fast", "@read", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   },
   "zscan": {
     "arity": -3,
@@ -4595,7 +5012,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 8, 0]
   },
   "zscore": {
     "arity": 3,
@@ -4606,7 +5024,8 @@
     "acl_categories": ["@fast", "@read", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [1, 2, 0]
   },
   "zunion": {
     "arity": -3,
@@ -4617,7 +5036,8 @@
     "acl_categories": ["@read", "@slow", "@sortedset"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [6, 2, 0]
   },
   "zunionstore": {
     "arity": -4,
@@ -4628,6 +5048,7 @@
     "acl_categories": ["@slow", "@sortedset", "@write"],
     "tips": [],
     "key_specs": [],
-    "subcommands": []
+    "subcommands": [],
+    "since": [2, 0, 0]
   }
 }

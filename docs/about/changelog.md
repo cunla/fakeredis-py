@@ -12,6 +12,7 @@ toc_depth: 2
 
 ### 🚀 Features
 
+- feat: `FakeServer(strict_version=True)` rejects commands added after the emulated Redis version, like the real server
 - feat(generic): implement `TOUCH` and `WAIT`. `WAIT` answers 0 at once, since there are never any replicas
 - feat(server): implement `CONFIG GET`. `CONFIG GET` reports the defaults of the server type and version, and what
   `CONFIG SET` changed

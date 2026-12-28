@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, AnyStr
 
 from fakeredis._helpers import asbytes
+from fakeredis._typing import VersionType
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class CommandInfo:
     tips: tuple[Any, ...]
     key_specs: tuple[Any, ...]
     subcommands: tuple[CommandInfo, ...]
+    since: VersionType | None  # the Redis version that added it, None for module commands. Not part of the reply
 
     def reply(self) -> list[Any]:
         """The reply to COMMAND INFO, whose fields are in this order"""
@@ -74,12 +76,19 @@ def _load_command_info() -> None:
                 tips=tuple(entry["tips"]),
                 key_specs=tuple(entry["key_specs"]),
                 subcommands=tuple(load(subcommand) for subcommand in entry["subcommands"]),
+                since=tuple(entry["since"]) if entry.get("since") else None,
             )
         return command_info[cmd.encode()]
 
     for cmd in entries:
         load(cmd)
     _COMMAND_INFO = command_info
+
+
+def is_command_in_version(cmd: bytes, version: VersionType) -> bool:
+    """Compares only the parts `version` has, so `(8,)` has every 8.x command."""
+    info = get_all_commands_info().get(cmd)
+    return info is None or info.since is None or version >= info.since[: len(version)]
 
 
 def get_all_commands_info() -> dict[bytes, CommandInfo]:
