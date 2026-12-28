@@ -122,6 +122,9 @@ Lua), you will need [lupa][10], you can install it using `pip install 'fakeredis
 By default, FakeRedis works with LUA version 5.1, to use a different version supported by lupa,
 set the `FAKEREDIS_LUA_VERSION` environment variable to the desired version (e.g., `5.4`).
 
+Scripts only have the globals that a real server gives them. In particular, `io`, `require`, `debug` and all of `os` but
+`os.clock` are not available.
+
 ### LUA binary modules
 
 fakeredis supports using LUA binary modules as well. In order to have your FakeRedis instance load a LUA binary module,

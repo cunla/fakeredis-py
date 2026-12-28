@@ -34,6 +34,7 @@ toc_depth: 2
 - fix(string): `PSETEX` no longer cuts its expiry to whole seconds
 - fix(string): `GET`, `STRLEN` and the other string commands work on a HyperLogLog (#696)
 - fix(scripting): `EVALSHA` checks its arguments in the order of a real server, and takes an uppercase SHA1 (#699)
+- fix(scripting): Lua scripts and functions can no longer reach Python or the operating system, only the globals of a real server
 - fix(generic): `RESTORE` only loads the classes that values are made of, and refuses any other pickle
 - fix(cms): `DUMP` of a count-min sketch works on every Python version
 - fix(tdigest): `COPY` and `DUMP` keep the values of a T-Digest

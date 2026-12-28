@@ -29,6 +29,7 @@ from .._core import FakeServer
 from .._typing import ServerType, VersionType
 from ._lua_functions import FunctionsEngine, _lua_error_text, _sha1hex
 from ._lua_libraries import LuaLibraryError, lua_libraries
+from ._lua_sandbox import create_lua_runtime, is_compiled
 from ._mixin_base import CommandsMixinBase
 
 __LUA_RUNTIMES_MAP = {
@@ -61,12 +62,17 @@ _lua_cjson_null = object()  # sentinel value
 # Reading a global that does not exist is an error rather than nil, so that a typo in a script does not go unnoticed.
 _LUA_REFUSE_MISSING_GLOBALS = """
 local error, getinfo, tostring = error, debug.getinfo, tostring
-setmetatable(_G, {__index = function(_, name)
-  local caller = getinfo(2, "l")
-  local line = caller and caller.currentline or 0
-  error("user_script:" .. line .. ": Script attempted to access nonexistent global variable '" .. tostring(name) .. "'", 0)
-end})
+return function()
+  setmetatable(_G, {__index = function(_, name)
+    local caller = getinfo(2, "l")
+    if not caller or caller.currentline < 0 then
+      return nil  -- lupa looks for `debug` from C whenever it calls Lua, where an error would end the process
+    end
+    error("user_script:" .. caller.currentline .. ": Script attempted to access nonexistent global variable '" .. tostring(name) .. "'", 0)
+  end})
+end
 """
+_COMPILED_SCRIPT_MSG = "ERR Error compiling script (new function): user_script:1: unexpected symbol near 'char(27)'"
 # The line of the script that is running, seen from a Python function it called.
 _LUA_CURRENT_LINE = """
 local getinfo = debug.getinfo
@@ -266,8 +272,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
     def _get_server_runtime(self, server: FakeServer) -> Any:
         s: Any = server
         if not hasattr(s, "_lua_runtime"):
-            s._lua_runtime = LUA_MODULE.LuaRuntime(encoding=None, unpack_returned_tuples=True)
-            lua_runtime = s._lua_runtime
+            lua_runtime, remove_unsafe_globals = create_lua_runtime(LUA_MODULE)
 
             valid_modules: set[str] = set()
             for module in self.load_lua_modules:
@@ -291,7 +296,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             # Create initialization function that sets up callbacks once
             set_globals_init = lua_runtime.eval(
                 f"""
-                function(
+                (function(require) return function(
                     redis_call, redis_pcall, redis_log, redis_setresp, redis_sha1hex,
                     cjson_encode, cjson_decode, cjson_null, libraries
                 )
@@ -315,9 +320,12 @@ class ScriptingCommandsMixin(CommandsMixinBase):
                     KEYS = {{}}
                     ARGV = {{}}
                     {modules_import_str}
-                end
+                end end)(require)
                 """
             )
+            current_line = lua_runtime.execute(_LUA_CURRENT_LINE)
+            refuse_missing_globals = lua_runtime.execute(_LUA_REFUSE_MISSING_GLOBALS)
+            remove_unsafe_globals()
 
             # Create function to update just KEYS/ARGV per call
             s._lua_set_keys_argv = lua_runtime.eval(
@@ -377,8 +385,6 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             s._lua_cjson_encode_partial = functools.partial(_lua_cjson_encode, lua_runtime, expected_globals)
             s._lua_cjson_decode_partial = functools.partial(_lua_cjson_decode, lua_runtime, expected_globals)
 
-            current_line = lua_runtime.execute(_LUA_CURRENT_LINE)
-
             def located(func: Callable[..., Any]) -> Callable[..., Any]:
                 """Add the line of the script that called `func` to the errors it raises."""
 
@@ -402,13 +408,16 @@ class ScriptingCommandsMixin(CommandsMixinBase):
                 _lua_cjson_null,
                 lua_runtime.table_from(lua_libraries(LUA_MODULE, lua_runtime, located)),
             )
-            lua_runtime.execute(_LUA_REFUSE_MISSING_GLOBALS)
+            refuse_missing_globals()
+            s._lua_runtime = lua_runtime  # only now, so that no script runs in an interpreter that is half set up
 
         return s._lua_runtime
 
     @command((bytes, Int), (bytes,), flags=msgs.FLAG_NO_SCRIPT)
     def eval(self, script: bytes, numkeys: int, *keys_and_args: bytes) -> Any:
         self._check_numkeys(numkeys, keys_and_args)
+        if is_compiled(script):
+            raise SimpleError(_COMPILED_SCRIPT_MSG)
         sha1 = hashlib.sha1(script).hexdigest().encode()
         self._server.script_cache[sha1] = script
 

@@ -25,6 +25,7 @@ from fakeredis import _msgs as msgs
 from fakeredis._helpers import SimpleError
 from fakeredis._typing import ServerType, VersionType
 from fakeredis.commands_mixins._lua_libraries import LuaLibraryError, lua_libraries, to_lua_string
+from fakeredis.commands_mixins._lua_sandbox import create_lua_runtime
 
 # The flags a function can declare, in the order FUNCTION LIST reports them.
 FUNCTION_FLAGS = (b"no-writes", b"allow-oom", b"allow-stale", b"no-cluster", b"allow-cross-slot-keys")
@@ -411,7 +412,7 @@ class FunctionsEngine:
         self._server_type = server_type
         self._version = version
         self.libraries: dict[bytes, FunctionLibrary] = {}
-        runtime = lua_module.LuaRuntime(encoding=None, unpack_returned_tuples=True)
+        runtime, remove_unsafe_globals = create_lua_runtime(lua_module)
         self.runtime = runtime
         # Filled in once the interpreter is set up: the callbacks shared with EVAL check no global was added since.
         self.expected_globals: set[Any] = set()
@@ -445,6 +446,7 @@ class FunctionsEngine:
         check_names = server_type != "valkey"
         replace_duplicates = check_names and version >= (8, 12)
         self._lua = runtime.execute(_ENGINE_SOURCE, api_name, allowed, api, check_names, replace_duplicates)
+        remove_unsafe_globals()
         self.expected_globals.update(runtime.globals().keys())
 
     def _located(self, func: Callable[..., Any]) -> Callable[..., Any]:
