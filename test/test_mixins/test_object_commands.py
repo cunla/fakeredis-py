@@ -6,7 +6,7 @@ import pytest
 
 from fakeredis._typing import ClientType
 from test.conftest import ServerDetails
-from test.testtools import RESPONSE_ERRORS, raw_command
+from test.testtools import raw_command
 
 
 def _encoding(r: ClientType, *command: Any) -> bytes:
