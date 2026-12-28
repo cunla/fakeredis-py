@@ -126,6 +126,7 @@ class DbDetails:
 
 class FakeServer:
     _servers_map: ClassVar[dict[str, FakeServer]] = {}
+    _servers_lock: ClassVar[threading.Lock] = threading.Lock()
     # Servers of clients created without an address. Nobody can ask for them by name later on, so they are kept alive by
     # the client's connection pool and not by this map.
     _anonymous_servers: ClassVar[weakref.WeakValueDictionary[str, FakeServer]] = weakref.WeakValueDictionary()
@@ -258,6 +259,7 @@ class FakeServer:
         anonymous_server = FakeServer._anonymous_servers.get(key)
         if anonymous_server is not None:
             return anonymous_server
-        if key not in FakeServer._servers_map:
-            FakeServer._servers_map[key] = FakeServer(version=version, server_type=server_type)
-        return FakeServer._servers_map[key]
+        with FakeServer._servers_lock:  # or two threads could each create the server of an address
+            if key not in FakeServer._servers_map:
+                FakeServer._servers_map[key] = FakeServer(version=version, server_type=server_type)
+            return FakeServer._servers_map[key]

@@ -1,5 +1,8 @@
 import gc
+import time
+import uuid
 import weakref
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from unittest import mock
 
@@ -406,3 +409,17 @@ def test_version_formats(version: Any):
 def test_invalid_version(version: str):
     with pytest.raises(ValueError, match=f"Unsupported version: '{version}'"):
         fakeredis.FakeRedis(version=version)
+
+
+def test_threads_connecting_to_one_address_share_a_server(monkeypatch: pytest.MonkeyPatch):
+    init = fakeredis.FakeServer.__init__
+
+    def slow_init(self: fakeredis.FakeServer, *args: Any, **kwargs: Any) -> None:
+        time.sleep(0.05)  # long enough for the other threads to find no server either
+        init(self, *args, **kwargs)
+
+    monkeypatch.setattr(fakeredis.FakeServer, "__init__", slow_init)
+    key = f"shared-by-threads-{uuid.uuid4()}"
+    with ThreadPoolExecutor(4) as executor:
+        servers = list(executor.map(lambda _: fakeredis.FakeServer.get_server(key, (8,), "redis"), range(4)))
+    assert len({id(server) for server in servers}) == 1
