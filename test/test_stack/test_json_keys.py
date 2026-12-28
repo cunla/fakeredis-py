@@ -60,7 +60,9 @@ def test_set_nx_xx_on_existing_document(r: ClientType, document: str):
         ("JSON.STRLEN", "key", "$"),
         ("JSON.OBJKEYS", "key"),
         ("JSON.ARRAPPEND", "key", "$", "1"),
-        ("JSON.MERGE", "key", "$", '{"a":1}'),
+        pytest.param(
+            ("JSON.MERGE", "key", "$", '{"a":1}'), marks=pytest.mark.supported_server_versions(min_redis_ver="7.1")
+        ),
         ("JSON.SET", "key", "$.a", "1"),
     ],
 )
@@ -74,7 +76,8 @@ def test_json_commands_on_other_types(r: ClientType, real_server_details: Server
     assert r.get("key") == b"value"
 
 
-@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+@pytest.mark.supported_server_versions(min_redis_ver="7.1")
+@pytest.mark.unsupported_server_types("dragonfly", "valkey", "kividb")
 def test_set_does_not_replace_other_types(r: ClientType):
     r.set("key", "value")
     for command in (("JSON.SET", "key", "$", "1"), ("JSON.MSET", "other", "$", "1", "key", "$", "1")):
@@ -90,6 +93,7 @@ def test_mget_of_missing_and_other_types(r: ClientType):
     assert raw_command(r, "JSON.MGET", "doc", "string", "missing", ".a") == [b"null", None, None]
 
 
+@pytest.mark.supported_server_versions(min_redis_ver="7.1")
 def test_merge_creates_the_key(r: ClientType):
     raw_command(r, "JSON.MERGE", "doc", "$", '{"a":1}')
     assert r.json().get("doc") == {"a": 1}

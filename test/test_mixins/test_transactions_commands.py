@@ -426,6 +426,8 @@ def test_watch_key_that_expires_and_is_looked_up(r: ClientType):
             p.execute()
 
 
+# Before Redis 7, it depends on whether the server has removed the key by the time it is watched
+@pytest.mark.supported_server_versions(min_redis_ver="7")
 def test_watch_key_that_had_expired(r: ClientType):
     r.set("key", "1", px=50)
     time.sleep(0.1)

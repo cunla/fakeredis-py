@@ -27,7 +27,7 @@ pytestmark.extend(
 )
 
 # The tests run in a database other than 0, where Redis ignores LATEST. KiviDB does not.
-_LATEST_IGNORED = pytest.mark.unsupported_server_types("kividb")
+_LATEST_IGNORED = pytest.mark.unsupported_server_types("dragonfly", "valkey", "kividb")
 
 
 class InfoClass:
@@ -1245,7 +1245,7 @@ def test_latest_multiple_series(compaction: ClientType, command: str, expected: 
     assert _rows([samples] if "MGET" in command else samples) == expected
 
 
-@pytest.mark.unsupported_server_types("kividb")
+@pytest.mark.unsupported_server_types("dragonfly", "valkey", "kividb")
 def test_get_missing_key(r: ClientType):
     with pytest.raises(RESPONSE_ERRORS, match="the key does not exist"):
         r.execute_command("TS.GET", "missing")
