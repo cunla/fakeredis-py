@@ -13,7 +13,7 @@ from typing import Any, AnyStr, Callable
 import lupa
 
 from fakeredis._command_args_parsing import Float, Int
-from fakeredis._commands import COMMANDS_WITH_SUB, Signature, command
+from fakeredis._commands import COMMANDS_WITH_SUB, command
 from fakeredis._helpers import (
     OK,
     SimpleError,
@@ -122,9 +122,6 @@ _FUNCTION_SERVER_TYPES: tuple[ServerType, ...] = ("redis", "valkey")
 
 
 class ScriptingCommandsMixin(CommandsMixinBase):
-    _name_to_func: Callable[[str], tuple[Callable[..., Any] | None, Signature]]
-    _run_command: Callable[[Callable[..., Any], Signature, list[Any], bool], Any]
-
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self._script_read_only = False  # Whether an EVAL_RO is running
         self.load_lua_modules: set[str] = kwargs.pop("lua_modules", None) or set()
