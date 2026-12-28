@@ -408,10 +408,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
 
     @command((bytes, Int), (bytes,), flags=msgs.FLAG_NO_SCRIPT)
     def eval(self, script: bytes, numkeys: int, *keys_and_args: bytes) -> Any:
-        if numkeys > len(keys_and_args):
-            raise SimpleError(msgs.TOO_MANY_KEYS_MSG)
-        if numkeys < 0:
-            raise SimpleError(msgs.NEGATIVE_KEYS_MSG)
+        self._check_numkeys(numkeys, keys_and_args)
         sha1 = hashlib.sha1(script).hexdigest().encode()
         self._server.script_cache[sha1] = script
 
@@ -478,13 +475,25 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         script = "" if self.server_type == "valkey" and self.version >= (9, 1) else f"{sha1.decode()}, "
         return f"ERR {message} script: {script}on @user_script:{line}."
 
-    @command(name="EVALSHA", fixed=(bytes, Int), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
-    def evalsha(self, sha1: bytes, numkeys: int, *keys_and_args: bytes) -> Any:
-        try:
-            script = self._server.script_cache[sha1]
-        except KeyError:
+    def _check_numkeys(self, numkeys: int, keys_and_args: tuple[bytes, ...]) -> None:
+        if numkeys > len(keys_and_args):
+            raise SimpleError(msgs.TOO_MANY_KEYS_MSG)
+        if numkeys < 0:
+            raise SimpleError(msgs.INVALID_INT_MSG if self.server_type == "dragonfly" else msgs.NEGATIVE_KEYS_MSG)
+
+    @command(name="EVALSHA", fixed=(bytes, bytes), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
+    def evalsha(self, sha1: bytes, numkeys: bytes, *keys_and_args: bytes) -> Any:
+        script = self._server.script_cache.get(sha1.lower())
+        # What is not even the length of a SHA1 is no script, whatever comes after it. KiviDB always looks for the script
+        # first, and Dragonfly always checks the number of keys first.
+        no_sha1 = len(sha1) != 40 and self.server_type != "dragonfly"
+        if script is None and (no_sha1 or self.server_type == "kividb"):
             raise SimpleError(msgs.NO_MATCHING_SCRIPT_MSG)
-        return self.eval(script, numkeys, *keys_and_args)
+        keys_count = Int.decode(numkeys)
+        self._check_numkeys(keys_count, keys_and_args)
+        if script is None:
+            raise SimpleError(msgs.NO_MATCHING_SCRIPT_MSG)
+        return self.eval(script, keys_count, *keys_and_args)
 
     @command(name="EVAL_RO", fixed=(bytes, Int), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
     def eval_ro(self, script: bytes, numkeys: int, *keys_and_args: bytes) -> Any:
@@ -495,8 +504,8 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         finally:
             self._script_read_only = False
 
-    @command(name="EVALSHA_RO", fixed=(bytes, Int), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
-    def evalsha_ro(self, sha1: bytes, numkeys: int, *keys_and_args: bytes) -> Any:
+    @command(name="EVALSHA_RO", fixed=(bytes, bytes), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
+    def evalsha_ro(self, sha1: bytes, numkeys: bytes, *keys_and_args: bytes) -> Any:
         self._require_version_7("evalsha_ro")
         self._script_read_only = True
         try:

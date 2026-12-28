@@ -10,6 +10,7 @@ import redis
 import valkey
 
 import fakeredis
+from fakeredis._helpers import asbytes
 from fakeredis._typing import ClientType
 from test.conftest import ServerDetails
 from test.testtools import RESPONSE_ERRORS, raw_command
@@ -986,3 +987,26 @@ def test_eval_ro_refuses_writes(r: ClientType):
 def test_eval_ro_refuses_publish(r: ClientType):
     with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
         raw_command(r, "EVAL_RO", "return redis.call('PUBLISH', 'channel', 'message')", 0)
+
+
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+@pytest.mark.parametrize(
+    "sha,numkeys,error",
+    [
+        ("", "", "No matching script"),
+        ("abc", "x", "No matching script"),
+        ("abc", "-1", "No matching script"),
+        ("a" * 40, "x", "value is not an integer or out of range"),
+        ("a" * 40, "-1", "Number of keys can't be negative"),
+        ("a" * 40, "3", "Number of keys can't be greater than number of args"),
+        ("a" * 40, "0", "No matching script"),
+    ],
+)
+def test_evalsha_argument_errors(r: ClientType, sha: str, numkeys: str, error: str):
+    with pytest.raises(RESPONSE_ERRORS, match=error):
+        r.execute_command("EVALSHA", sha, numkeys)
+
+
+def test_evalsha_uppercase_sha(r: ClientType):
+    sha = asbytes(r.script_load("return 1")).upper()
+    assert r.evalsha(sha, 0) == 1
