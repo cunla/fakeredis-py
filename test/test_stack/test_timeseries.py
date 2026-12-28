@@ -9,7 +9,13 @@ import valkey
 
 from fakeredis import _msgs as msgs
 from fakeredis._typing import ClientType
-from test.testtools import get_protocol_version, raw_command, resp_conversion, resp_conversion_from_resp2
+from test.testtools import (
+    RESPONSE_ERRORS,
+    get_protocol_version,
+    raw_command,
+    resp_conversion,
+    resp_conversion_from_resp2,
+)
 
 timeseries_tests = pytest.importorskip("probables")
 pytestmark = []
@@ -19,6 +25,9 @@ pytestmark.extend(
         pytest.mark.unsupported_server_types("dragonfly", "valkey"),
     ]
 )
+
+# The tests run in a database other than 0, where Redis ignores LATEST. KiviDB does not.
+_LATEST_IGNORED = pytest.mark.unsupported_server_types("kividb")
 
 
 class InfoClass:
@@ -367,6 +376,7 @@ def test_range_advanced(r: ClientType):
     )
 
 
+@_LATEST_IGNORED
 def test_range_latest(r: ClientType):
     timeseries = r.ts()
     timeseries.create("t1")
@@ -447,6 +457,7 @@ def test_rev_range(r: ClientType):
     )
 
 
+@_LATEST_IGNORED
 def test_revrange_latest(r: ClientType):
     timeseries = r.ts()
     timeseries.create("t1")
@@ -609,6 +620,7 @@ def test_multi_range_advanced(r: ClientType):
     # assert [(0, 5.0), (5, 6.0)] == res[0]["1"][1]
 
 
+@_LATEST_IGNORED
 def test_mrange_latest(r: ClientType):
     timeseries = r.ts()
     timeseries.create("t1")
@@ -728,6 +740,7 @@ def test_multi_reverse_range(r: ClientType):
         assert [[10, 1.0], [0, 10.0]] == res[b"1"][2]
 
 
+@_LATEST_IGNORED
 def test_mrevrange_latest(r: ClientType):
     timeseries = r.ts()
     timeseries.create("t1")
@@ -762,6 +775,7 @@ def test_get(r: ClientType):
     assert 4 == r.ts().get(name)[1]
 
 
+@_LATEST_IGNORED
 def test_get_latest(r: ClientType):
     timeseries = r.ts()
     timeseries.create("t1")
@@ -825,6 +839,7 @@ def test_mget(r: ClientType):
         assert {"Taste": "That", "Test": "This"} == {k.decode(): v.decode() for k, v in res[b"2"][0].items()}
 
 
+@_LATEST_IGNORED
 def test_mget_latest(r: ClientType):
     timeseries = r.ts()
     timeseries.create("t1")
@@ -1168,3 +1183,69 @@ def test_copy_does_not_share_samples(r: ClientType):
     r.ts().add("source", 2, 2)
     assert r.ts().get("copy")[0] == 1
     assert r.ts().get("source")[0] == 2
+
+
+def _rows(rows) -> list[tuple[int, float]]:
+    return [(row[0], float(row[1])) for row in rows]
+
+
+@pytest.fixture
+def compaction(create_connection):
+    """The samples of `s` summed up into `c`: a bucket at 0 that is closed, and one at 10 that is still open.
+
+    This is in database 0, since the module ignores LATEST in the others.
+    """
+    r = create_connection(db=0)
+    r.delete("s", "c")
+    r.execute_command("TS.CREATE", "s")
+    r.execute_command("TS.CREATE", "c", "LABELS", "k", "v")
+    r.execute_command("TS.CREATERULE", "s", "c", "AGGREGATION", "sum", 10)
+    for timestamp in (1, 2, 11, 13):
+        r.execute_command("TS.ADD", "s", timestamp, timestamp)
+    yield r
+    r.delete("s", "c")
+
+
+@pytest.mark.parametrize(
+    "command,expected",
+    [
+        ("TS.RANGE c - +", [(0, 3.0)]),
+        ("TS.RANGE c - + LATEST", [(0, 3.0), (10, 24.0)]),
+        ("TS.RANGE c 0 9 LATEST", [(0, 3.0)]),
+        ("TS.RANGE c - + LATEST COUNT 1", [(0, 3.0)]),
+        ("TS.RANGE c - + LATEST FILTER_BY_VALUE 5 100", [(10, 24.0)]),
+        ("TS.RANGE c - + LATEST AGGREGATION max 100", [(0, 24.0)]),
+        ("TS.REVRANGE c - + LATEST", [(10, 24.0), (0, 3.0)]),
+        ("TS.RANGE s - + LATEST", [(1, 1.0), (2, 2.0), (11, 11.0), (13, 13.0)]),
+    ],
+)
+def test_latest_range(compaction: ClientType, command: str, expected: list[tuple[int, float]]):
+    assert _rows(compaction.execute_command(*command.split())) == expected
+
+
+def test_latest_get(compaction: ClientType):
+    assert _rows([compaction.execute_command("TS.GET", "c")]) == [(0, 3.0)]
+    assert _rows([compaction.execute_command("TS.GET", "c", "LATEST")]) == [(10, 24.0)]
+    compaction.execute_command("TS.DELETERULE", "s", "c")
+    assert _rows([compaction.execute_command("TS.GET", "c", "LATEST")]) == [(0, 3.0)]
+
+
+@pytest.mark.parametrize(
+    "command,expected",
+    [
+        ("TS.MRANGE - + FILTER k=v", [(0, 3.0)]),
+        ("TS.MRANGE - + LATEST FILTER k=v", [(0, 3.0), (10, 24.0)]),
+        ("TS.MREVRANGE - + LATEST FILTER k=v", [(10, 24.0), (0, 3.0)]),
+        ("TS.MGET LATEST FILTER k=v", [(10, 24.0)]),
+    ],
+)
+def test_latest_multiple_series(compaction: ClientType, command: str, expected: list[tuple[int, float]]):
+    reply = raw_command(compaction, command)
+    samples = reply[b"c"][-1] if isinstance(reply, dict) else reply[0][-1]
+    assert _rows([samples] if "MGET" in command else samples) == expected
+
+
+@pytest.mark.unsupported_server_types("kividb")
+def test_get_missing_key(r: ClientType):
+    with pytest.raises(RESPONSE_ERRORS, match="the key does not exist"):
+        r.execute_command("TS.GET", "missing")

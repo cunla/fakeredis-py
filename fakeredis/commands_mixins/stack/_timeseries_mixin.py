@@ -30,6 +30,7 @@ class Timestamp(Int):
 
 
 class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
+    _db_num: int
     _timeseries_keys: ClassVar[set[bytes]] = set()
     DUPLICATE_POLICIES: ClassVar[list[bytes]] = [b"BLOCK", b"FIRST", b"LAST", b"MIN", b"MAX", b"SUM"]
 
@@ -168,11 +169,11 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
         key.updated()
         return res
 
-    @command(name="TS.GET", fixed=(Key(TimeSeries),), repeat=(bytes,))
+    @command(name="TS.GET", fixed=(Key(TimeSeries),), repeat=(bytes,), flags=msgs.FLAG_DO_NOT_CREATE)
     def ts_get(self, key: CommandItem, *args: bytes) -> list[int | float] | None:
         if key.value is None:
             raise SimpleError(msgs.TIMESERIES_KEY_DOES_NOT_EXIST)
-        res = key.value.get()
+        res = key.value.get(any(casematch(arg, b"LATEST") for arg in args) and self._finds_open_buckets)
         if res is None and self._resp_version == 3:
             res = []
         return res  # type: ignore[no-any-return]
@@ -314,6 +315,11 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
         key.updated()
         return OK
 
+    @property
+    def _finds_open_buckets(self) -> bool:
+        """Whether LATEST has an effect: Redis only looks for the source of a compaction in database 0."""
+        return self._db_num == 0 or self.server_type == "kividb"
+
     def _range(self, reverse: bool, ts: TimeSeries, from_ts: int, to_ts: int, *args: bytes) -> list[list[int | float]]:
         RANGE_ARGS = ("latest", "++filter_by_value", "+count", "*align", "*+aggregation", "*buckettimestamp", "empty")
         (
@@ -328,7 +334,7 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
             ),
             left_args,
         ) = extract_args(args, RANGE_ARGS, error_on_unexpected=False, left_from_first_unexpected=False)
-        latest = True
+        latest = latest and self._finds_open_buckets
         # The module skips arguments it does not recognise; FILTER_BY_TS takes the timestamps that follow it.
         filter_ts: list[int] | None = None
         for i, arg in enumerate(left_args):
@@ -349,7 +355,7 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
             else:
                 align = int(align)
         if aggregator is None:
-            res = ts.range(from_ts, to_ts, value_min, value_max, count, filter_ts, reverse)
+            res = ts.range(from_ts, to_ts, latest, value_min, value_max, count, filter_ts, reverse)
             return [[x[0], x[1]] for x in res]
 
         # Since redis 8.8, multiple comma-separated aggregators can be given in a single command.
@@ -407,7 +413,7 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
         i = 0
         while i < len(args):
             if casematch(args[i], b"LATEST"):
-                latest = True  # noqa: F841
+                latest = self._finds_open_buckets
                 i += 1
             elif casematch(args[i], b"WITHLABELS"):
                 with_labels = True
@@ -433,27 +439,31 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
         res: Any
         if self._resp_version == 2:
             if with_labels:
-                return [[ts.name, [[k, v] for (k, v) in ts.labels.items()], ts.get()] for ts in timeseries]
+                return [[ts.name, [[k, v] for (k, v) in ts.labels.items()], ts.get(latest)] for ts in timeseries]
             if selected_labels is not None:
                 res = [
-                    [ts.name, [[label, ts.labels[label]] for label in selected_labels if label in ts.labels], ts.get()]
+                    [
+                        ts.name,
+                        [[label, ts.labels[label]] for label in selected_labels if label in ts.labels],
+                        ts.get(latest),
+                    ]
                     for ts in timeseries
                 ]
             else:
-                res = [[ts.name, [], ts.get()] for ts in timeseries]
+                res = [[ts.name, [], ts.get(latest)] for ts in timeseries]
         else:
             if with_labels:
-                res = {ts.name: [ts.labels, ts.get() or []] for ts in timeseries}
+                res = {ts.name: [ts.labels, ts.get(latest) or []] for ts in timeseries}
             elif selected_labels is not None:
                 res = {
                     ts.name: [
                         {label: ts.labels[label] for label in selected_labels if label in ts.labels},
-                        ts.get() or [],
+                        ts.get(latest) or [],
                     ]
                     for ts in timeseries
                 }
             else:
-                res = {ts.name: [{}, ts.get() or []] for ts in timeseries}
+                res = {ts.name: [{}, ts.get(latest) or []] for ts in timeseries}
         return res  # type: ignore[no-any-return]
 
     @command(name="TS.QUERYINDEX", fixed=(bytes,), repeat=(bytes,), flags=msgs.FLAG_DO_NOT_CREATE)
@@ -513,8 +523,7 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
             b"align",
         }
         left_args = []
-        latest, with_labels, selected_labels, filter_expression, group_by, reducer = (
-            False,
+        with_labels, selected_labels, filter_expression, group_by, reducer = (
             False,
             None,
             None,
@@ -524,10 +533,7 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
         exclude_empty = False
         i = 0
         while i < len(args_lower):
-            if args_lower[i] == b"latest":
-                latest = True  # noqa: F841
-                i += 1
-            elif args_lower[i] == b"excludeempty":
+            if args_lower[i] == b"excludeempty":
                 # Only recognised before FILTER: after it, the word is taken as a (malformed) filter expression.
                 exclude_empty = True
                 i += 1

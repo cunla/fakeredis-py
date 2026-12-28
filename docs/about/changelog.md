@@ -28,6 +28,8 @@ toc_depth: 2
 - fix(client): respect `socket_timeout` when no reply comes, except in blocking commands
 - fix(client): the data of a client created without `server`, `host` or `path` is freed with the client
 - fix(server): `CLIENT LIST TYPE` works, and rejects invalid types and IDs
+- fix(timeseries): `TS.GET` of a missing key gives the error of a real server
+- fix(timeseries): `LATEST` reports the bucket of a compaction that is still open, in database 0 as in the real module (#701)
 - fix(pubsub): keyspace notifications of expired keys (`expired`), and of the expiry `SET` sets (`expire`) (#700)
 - fix(string): `PSETEX` no longer cuts its expiry to whole seconds
 - fix(string): `GET`, `STRLEN` and the other string commands work on a HyperLogLog (#696)

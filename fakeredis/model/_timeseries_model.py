@@ -84,7 +84,23 @@ class TimeSeries(BaseModel):
 
         return timestamp
 
-    def get(self) -> list[int | float] | None:
+    def _open_bucket(self) -> tuple[int, float] | None:
+        """For the destination of a compaction rule, the bucket that LATEST reports: the one still being filled."""
+        source = self._db.get(self.source_key) if self.source_key is not None else None
+        rule = source.value.get_rule(self.name) if source is not None and isinstance(source.value, TimeSeries) else None
+        if rule is None or len(rule.current_bucket) == 0:
+            return None
+        start_ts = rule.current_bucket_start_ts
+        return start_ts, apply_aggregator(rule.current_bucket, start_ts, rule.bucket_duration, rule.aggregator)
+
+    def _samples(self, latest: bool) -> list[tuple[int, float]]:
+        open_bucket = self._open_bucket() if latest else None
+        return self.sorted_list if open_bucket is None else [*self.sorted_list, open_bucket]
+
+    def get(self, latest: bool = False) -> list[int | float] | None:
+        open_bucket = self._open_bucket() if latest else None
+        if open_bucket is not None:
+            return list(open_bucket)
         if len(self.sorted_list) == 0:
             return None
         ind = self.ts_ind_map[self.max_timestamp]
@@ -113,6 +129,7 @@ class TimeSeries(BaseModel):
         self,
         from_ts: int,
         to_ts: int,
+        latest: bool,
         value_min: float | None,
         value_max: float | None,
         count: int | None,
@@ -123,7 +140,7 @@ class TimeSeries(BaseModel):
         value_max = value_max or float("inf")
         res: list[tuple[int, float]] = [
             x
-            for x in self.sorted_list
+            for x in self._samples(latest)
             if (from_ts <= x[0] <= to_ts)
             and value_min <= x[1] <= value_max
             and (filter_ts is None or x[0] in filter_ts)
@@ -156,13 +173,13 @@ class TimeSeries(BaseModel):
         rule = TimeSeriesRule(self, TimeSeries(b"", self._db), aggregator, bucket_duration, align)
         samples = [
             x
-            for x in self.sorted_list
+            for x in self._samples(latest)
             if from_ts <= x[0] <= to_ts and value_min <= x[1] <= value_max and (filter_ts is None or x[0] in filter_ts)
         ]
         for x in samples:
             rule.add_record((x[0], x[1]), bucket_timestamp)
 
-        if latest and len(rule.current_bucket) > 0:
+        if len(rule.current_bucket) > 0:
             rule.apply_curr_bucket(bucket_timestamp)
         if empty and len(rule.dest_key.sorted_list) > 0:
             samples.sort()
