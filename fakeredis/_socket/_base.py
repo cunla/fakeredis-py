@@ -269,7 +269,7 @@ class BaseFakeSocket(NotificationsMixin):
                 unknown_command = True
                 raise self._unknown_subcommand(fields) or exc from None
             # ACL check
-            self._server.acl.validate_command(self._client_info.user, self._client_info, fields)
+            self._server.acl.validate_command(self._client_info.user, self._client_info, sig, cmd_arguments)
             with self._server.lock:
                 # Clean out old connections
                 while True:

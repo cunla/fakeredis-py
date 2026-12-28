@@ -124,21 +124,42 @@ class ConnectionCommandsMixin(CommandsMixinBase):
             raise SimpleError(msgs.CLIENT_KILL_INVALID_ID_MSG)
         return client_id
 
+    def _hello_auth(self, username: bytes, password: bytes) -> None:
+        acl = self._server.acl
+        if username not in acl.get_users():
+            # A real server refuses these. Here the client stays the default user, so that an application can connect
+            # with the credentials of its real server without having to create the user first.
+            return
+        requirepass = self._server.config.get(b"requirepass", b"")
+        if username == b"default" and requirepass:
+            valid = password == requirepass
+        else:
+            valid = acl.check_password(username, password)
+        if not valid:
+            acl.add_log_record(b"auth", b"toplevel", b"HELLO", username, self._client_info.as_bytes())
+            raise SimpleError(msgs.AUTH_FAILURE)
+        self._client_info["user"] = username.decode()
+
     @command(name="HELLO", fixed=(), repeat=(bytes,))
     def hello(self, *args: bytes) -> dict[str, Any]:
-        self._client_info["resp"] = 2 if len(args) == 0 else Int.decode(args[0])
+        protocol = 2 if len(args) == 0 else Int.decode(args[0])
+        name: bytes | None = None
+        credentials: tuple[bytes, bytes] | None = None
         i = 1
         while i < len(args):
-            if args[i] == b"SETNAME" and i + 1 < len(args):
-                self._client_info["name"] = args[i + 1].decode("utf-8")
+            if casematch(args[i], b"SETNAME") and i + 1 < len(args):
+                name = args[i + 1]
                 i += 2
-            elif args[i] == b"AUTH" and i + 2 < len(args):
-                user = args[i + 1]
-                password = args[i + 2]
-                self._server.acl.get_user_acl(user).check_password(password)
+            elif casematch(args[i], b"AUTH") and i + 2 < len(args):
+                credentials = args[i + 1], args[i + 2]
                 i += 3
             else:
                 raise SimpleError(msgs.SYNTAX_ERROR_MSG)
+        if credentials is not None:
+            self._hello_auth(*credentials)
+        self._client_info["resp"] = protocol
+        if name is not None:
+            self._client_info["name"] = name.decode("utf-8")
         data = {
             "server": "fakeredis",
             "version": lib_version,

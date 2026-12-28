@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+from typing import TYPE_CHECKING
 
 from fakeredis import _msgs as msgs
 
 from .._helpers import SimpleError, current_time
 from ._client_info import ClientInfo
 from ._command_info import CommandInfo, get_command_info, get_commands_by_category
+
+if TYPE_CHECKING:
+    from fakeredis._commands import Signature
+
+# The commands whose channels are checked. Leaving a channel, or asking about it, takes no permission.
+_CHANNEL_COMMANDS = frozenset(("publish", "spublish", "subscribe", "ssubscribe", "psubscribe"))
 
 
 class Selector:
@@ -66,15 +73,6 @@ class UserAccessControlList:
         self._channel_patterns.clear()
         self._selectors.clear()
 
-    @staticmethod
-    def _get_command_info(fields: list[bytes]) -> CommandInfo | None:
-        command = fields[0].lower()
-        command_info = get_command_info(command)
-        if not command_info and len(fields) > 1:
-            command = command + b" " + fields[1].lower()
-            command_info = get_command_info(command)
-        return command_info
-
     def unrestricted(self) -> bool:
         """Whether no rule of this user can refuse a command: every command is granted and none is revoked, on every
         key and every channel. This is what the default user looks like, so it lets the per-command check skip the
@@ -87,55 +85,43 @@ class UserAccessControlList:
             and all(self._commands.values())
         )
 
-    def command_allowed(self, command_info: CommandInfo | None, fields: list[bytes]) -> bool:
-        res = fields[0].lower() == b"auth" or self._commands.get(fields[0].lower(), False)
-        res = res or self._commands.get(b"@all", False)
-        if not command_info:
-            return res
-        for category in command_info.acl_categories:
-            res = res or self._commands.get(category, False)
-        return res
+    def command_allowed(self, command_info: CommandInfo) -> bool:
+        """Whether the rules grant the command: they apply in the order they were given, so the last match decides."""
+        if b"no_auth" in command_info.flags:  # AUTH, HELLO and RESET
+            return True
+        container = command_info.name.partition(b"|")[0]
+        matching = {b"@all", container, command_info.name, *command_info.acl_categories}
+        allowed = False
+        for rule, enabled in self._commands.items():
+            if rule in matching:
+                allowed = enabled
+        return allowed
 
-    def _get_keys(self, command_info: CommandInfo | None, fields: list[bytes]) -> list[bytes]:
-        if not command_info:
-            return []
-        first_key, last_key, step = command_info.first_key, command_info.last_key, command_info.step
-        if first_key == 0:
-            return []
-        last_key = (last_key + 1) if last_key >= 0 else last_key
-        step = step + 1
-        return fields[first_key : last_key + 1 : step]
+    def keys_not_allowed(self, keys: list[bytes]) -> list[bytes]:
+        return self._not_matching(keys, self._key_patterns)
 
-    def keys_not_allowed(self, command_info: CommandInfo | None, fields: list[bytes]) -> list[bytes]:
-        if len(self._key_patterns) == 0:
-            return []
-        keys = self._get_keys(command_info, fields)
-        res: set[bytes] = set()
-        for pat in self._key_patterns:
-            res = res.union(fnmatch.filter(keys, pat))
-        return list(set(keys) - res)
+    def channels_not_allowed(self, channels: list[bytes]) -> list[bytes]:
+        return self._not_matching(channels, self._channel_patterns)
 
-    def channels_not_allowed(self, command_info: CommandInfo | None, fields: list[bytes]) -> list[bytes]:
-        if len(self._channel_patterns) == 0:
+    @staticmethod
+    def _not_matching(names: list[bytes], patterns: set[bytes]) -> list[bytes]:
+        if len(patterns) == 0:
             return []
-        channels = fields[1:2]
-        res: set[bytes] = set()
-        for pat in self._channel_patterns:
-            res = res.union(fnmatch.filter(channels, pat))
-        return list(set(channels) - res)
+        return [name for name in names if not any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns)]
 
     def set_nopass(self) -> None:
         self._nopass = True
         self._passwords.clear()
 
     def check_password(self, password: bytes | None) -> bool:
-        password_provided: bool = password is not None and password != b""
+        if not self.enabled:
+            return False
         if self._nopass:
-            return not password_provided
-        elif not password_provided or password is None:
+            return True
+        if not password:
             return False
         password_hex = hashlib.sha256(password).hexdigest().encode()
-        return password_hex in self._passwords and self.enabled
+        return password_hex in self._passwords
 
     def add_password_hex(self, password_hex: bytes) -> None:
         self._nopass = False
@@ -154,15 +140,18 @@ class UserAccessControlList:
         self.remove_password_hex(password_hex)
 
     def add_command_or_category(self, selector: bytes) -> None:
-        enabled, command = selector[0] == ord("+"), selector[1:]
-        if command[0] == ord("@"):
-            self._commands[command] = enabled
-            category_commands = get_commands_by_category(command[1:])
-            for command in category_commands:
-                if command in self._commands:
-                    del self._commands[command]
+        enabled, rule = selector[:1] == b"+", selector[1:].lower()
+        # A rule replaces the earlier ones it covers. It goes last even if it was there: see command_allowed.
+        if rule == b"@all":
+            self._commands.clear()
+        elif rule[:1] == b"@":
+            for command in get_commands_by_category(rule[1:]):
+                self._commands.pop(command.replace(b" ", b"|"), None)
         else:
-            self._commands[command] = enabled
+            for command in [command for command in self._commands if command.startswith(rule + b"|")]:
+                del self._commands[command]
+        self._commands.pop(rule, None)
+        self._commands[rule] = enabled
 
     def add_key_pattern(self, key_pattern: bytes) -> None:
         self._key_patterns.add(key_pattern)
@@ -321,8 +310,9 @@ class AccessControlList:
             res.append(rule_str)
         return res
 
-    def del_user(self, username: bytes) -> None:
-        self._user_acl.pop(username, None)
+    def del_user(self, username: bytes) -> bool:
+        """Remove a user, and return whether there was one."""
+        return self._user_acl.pop(username, None) is not None
 
     def reset_log(self) -> None:
         self._log.clear()
@@ -358,14 +348,14 @@ class AccessControlList:
         )
         self._log.append(entry)
 
-    def validate_command(self, username: bytes, client_info: ClientInfo, fields: list[bytes]) -> None:
-        """Raise if `username` may not run the command in `fields`.
+    def validate_command(self, username: bytes, client_info: ClientInfo, sig: Signature, args: list[bytes]) -> None:
+        """Raise if `username` may not run the command `sig` with `args`.
 
         `client_info` is only rendered when a denial is logged: doing it for every command costs more than the check.
         """
         if username not in self._user_acl:
             return
-        if fields and fields[0].lower() == b"auth":
+        if sig.name == "auth":
             # auth command is always allowed
             return
         user_acl = self._user_acl[username]
@@ -373,18 +363,24 @@ class AccessControlList:
             raise SimpleError("User disabled")
         if user_acl.unrestricted():
             return
-        command_info = UserAccessControlList._get_command_info(fields)
+        command_info = get_command_info(sig.name.encode())
         if command_info is None:
             return
-        if not user_acl.command_allowed(command_info, fields):
-            self.add_log_record(b"command", b"toplevel", fields[0], username, client_info.as_bytes())
-            raise SimpleError(msgs.NO_PERMISSION_ERROR.format(username.decode(), fields[0].lower().decode()))
-        keys_not_allowed = user_acl.keys_not_allowed(command_info, fields)
+        if not user_acl.command_allowed(command_info):
+            self.add_log_record(b"command", b"toplevel", command_info.name, username, client_info.as_bytes())
+            raise SimpleError(msgs.NO_PERMISSION_ERROR.format(username.decode(), command_info.name.decode()))
+        keys_not_allowed = user_acl.keys_not_allowed(sig.keys(args))
         if len(keys_not_allowed) > 0:
             self.add_log_record(b"key", b"toplevel", keys_not_allowed[0], username, client_info.as_bytes())
             raise SimpleError(msgs.NO_PERMISSION_KEY_ERROR)
-        if b"@pubsub" in command_info.acl_categories:
-            channels_not_allowed = user_acl.channels_not_allowed(command_info, fields)
+        if sig.name in _CHANNEL_COMMANDS:
+            channels = args[:1] if sig.name in ("publish", "spublish") else args
+            channels_not_allowed = user_acl.channels_not_allowed(channels)
             if len(channels_not_allowed) > 0:
                 self.add_log_record(b"channel", b"toplevel", channels_not_allowed[0], username, client_info.as_bytes())
                 raise SimpleError(msgs.NO_PERMISSION_CHANNEL_ERROR)
+
+    def check_password(self, username: bytes, password: bytes) -> bool:
+        """Whether `username` exists and can log in with `password`."""
+        user_acl = self._user_acl.get(username)
+        return user_acl is not None and user_acl.check_password(password)

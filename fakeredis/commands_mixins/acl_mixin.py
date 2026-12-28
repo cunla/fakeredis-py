@@ -10,6 +10,7 @@ from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import AccessControlList, get_categories, get_commands_by_category
 
 _CONFIG_ONE_NAME_MSG = "ERR Unknown subcommand or wrong number of arguments for 'GET'. Try CONFIG HELP."
+_DELUSER_DEFAULT_MSG = "ERR The 'default' user cannot be removed"
 
 
 class AclCommandsMixin(CommandsMixinBase):
@@ -20,9 +21,6 @@ class AclCommandsMixin(CommandsMixinBase):
     @property
     def _acl(self) -> AccessControlList:
         return self._server.acl
-
-    def _check_user_password(self, username: bytes, password: bytes | None) -> bool:
-        return self._acl.get_user_acl(username).check_password(password)
 
     def _set_user_acl(self, username: bytes, *args: bytes) -> None:
         user_acl = self._acl.get_user_acl(username)
@@ -107,10 +105,11 @@ class AclCommandsMixin(CommandsMixinBase):
         if (username is None or username == b"default") and (password == self._server_config.get(b"requirepass", b"")):
             self._client_info["user"] = "default"
             return OK
-        username = username or b"default"
-        if len(args) >= 1 and self._check_user_password(username, password):
+        # Without a username there has to be a password to check, even if the default user takes any
+        if username is not None and self._acl.check_password(username, password):
             self._client_info["user"] = username.decode()
             return OK
+        username = username or b"default"
         self._acl.add_log_record(b"auth", b"auth", b"AUTH", username, self._client_info.as_bytes())
         raise SimpleError(msgs.AUTH_FAILURE)
 
@@ -139,10 +138,11 @@ class AclCommandsMixin(CommandsMixinBase):
     def acl_list(self) -> list[bytes]:
         return self._acl.as_rules()
 
-    @command(name="ACL DELUSER", fixed=(bytes,), repeat=())
-    def acl_deluser(self, username: bytes) -> SimpleString:
-        self._acl.del_user(username)
-        return OK
+    @command(name="ACL DELUSER", fixed=(bytes,), repeat=(bytes,))
+    def acl_deluser(self, *usernames: bytes) -> int:
+        if b"default" in usernames:
+            raise SimpleError(_DELUSER_DEFAULT_MSG)
+        return sum(self._acl.del_user(username) for username in usernames)
 
     @command(name="ACL GETUSER", fixed=(bytes,), repeat=())
     def acl_getuser(self, username: bytes) -> list[bytes | list[bytes] | list[dict[str, bytes]]]:

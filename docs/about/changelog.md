@@ -28,6 +28,10 @@ toc_depth: 2
 - fix(client): respect `socket_timeout` when no reply comes, except in blocking commands
 - fix(client): the data of a client created without `server`, `host` or `path` is freed with the client
 - fix(server): `CLIENT LIST TYPE` works, and rejects invalid types and IDs
+- fix(acl): rules apply in the order they were given, so `+@all -get` refuses `GET` (#691)
+- fix(acl): tell subcommands apart, and check all the keys and channels of a command (#692)
+- fix(acl): `ACL DELUSER` takes several users, and returns how many it deleted (#694)
+- fix(acl): `HELLO` with `AUTH` logs in as a user that exists, and refuses a wrong password (#691)
 - fix(transactions): `EXEC` aborts when a watched key expired, or was replaced by `SWAPDB` (#689, #690)
 - fix(server): `SWAPDB` serves clients blocked on a key it brings in (#690)
 - fix(generic): `COPY` no longer reports a keyspace event for the source key

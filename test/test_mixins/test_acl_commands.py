@@ -1,7 +1,10 @@
+from __future__ import annotations
+
 import pytest
 import redis
 import valkey
 
+import fakeredis
 from fakeredis._helpers import asbytes
 from fakeredis._typing import ClientType
 from fakeredis.model import get_categories, get_commands_by_category
@@ -474,3 +477,132 @@ def test_acl_log_invalid_channel(r: ClientType, request: pytest.FixtureRequest):
     assert log_record["username"] == username
     assert log_record["reason"] == "channel"
     assert log_record["object"].lower() == "invalid-channel"
+
+
+_ACL_USER = "fakeredis-limited"
+_NO_PERMISSION_ERRORS = (redis.exceptions.NoPermissionError, valkey.exceptions.NoPermissionError)
+
+
+@pytest.fixture
+def limited(r: ClientType, create_connection):
+    """Logs a new connection in as a user with the given rules."""
+    clients = []
+
+    def login(*rules: str) -> ClientType:
+        r.execute_command("ACL", "SETUSER", _ACL_USER, "reset", "on", ">secret", "+select", *rules)
+        client = create_connection(db=2, single_connection_client=True)
+        clients.append(client)
+        client.execute_command("AUTH", _ACL_USER, "secret")
+        return client
+
+    yield login
+    for client in clients:
+        client.close()
+    r.acl_deluser(_ACL_USER)
+
+
+@pytest.mark.parametrize(
+    "rules,command,refused",
+    [
+        ("+@all -get", "GET a", "get"),
+        ("+@all -get", "SET a 1", None),
+        ("+@all -@string", "GET a", "get"),
+        ("+@all -@string +get", "GET a", None),
+        ("+@all -@string +get", "SET a 1", "set"),
+        ("+@all -get +@string", "GET a", None),
+        ("-get +@all", "GET a", None),
+        ("+@all -@all", "GET a", "get"),
+        ("-@all +@read -get", "GET a", "get"),
+        ("+@all -@dangerous", "KEYS *", "keys"),
+        ("+GET", "GET a", None),
+        ("+@all -xinfo|stream", "XINFO STREAM s", "xinfo|stream"),
+        ("+@all -xinfo|stream", "XINFO GROUPS s", None),
+        ("+xinfo|stream", "XINFO STREAM s", None),
+        ("+xinfo|stream", "XINFO GROUPS s", "xinfo|groups"),
+        ("+xinfo -xinfo|stream", "XINFO STREAM s", "xinfo|stream"),
+        ("-xinfo|stream +xinfo", "XINFO STREAM s", None),
+        ("+@all -xinfo", "XINFO STREAM s", "xinfo|stream"),
+    ],
+)
+def test_acl_rules_apply_in_order(r: ClientType, limited, rules: str, command: str, refused: str | None):
+    r.xadd("s", {"f": "v"})
+    user = limited("~*", *rules.split())
+    if refused is None:
+        user.execute_command(*command.split())
+        return
+    with pytest.raises(_NO_PERMISSION_ERRORS) as ctx:
+        user.execute_command(*command.split())
+    assert str(ctx.value) == f"User {_ACL_USER} has no permissions to run the '{refused}' command"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "XINFO STREAM b",
+        "XGROUP CREATE b g 0 MKSTREAM",
+        "DEL a b",
+        "MGET a b",
+        "MSET a 1 b 2",
+        "RENAME a b",
+        "BLPOP a b 1",
+        "BRPOPLPUSH a b 1",
+        "SINTERCARD 2 a b",
+        "ZUNION 2 a b",
+        "LMPOP 2 a b LEFT",
+        "BLMPOP 1 2 a b LEFT",
+        "XREAD COUNT 1 STREAMS a b 0 0",
+        "EVAL return 2 a b",
+    ],
+)
+def test_acl_checks_every_key(limited, command: str):
+    user = limited("~a*", "+@all")
+    with pytest.raises(_NO_PERMISSION_ERRORS, match="(?i)no permissions to access"):
+        user.execute_command(*command.split())
+
+
+@pytest.mark.parametrize("command", ["MGET a ab", "MSET a b", "SINTERCARD 1 as LIMIT 1", "ZUNION 1 az WITHSCORES"])
+def test_acl_checks_only_keys(limited, command: str):
+    limited("~a*", "+@all").execute_command(*command.split())
+
+
+def test_acl_channels(limited):
+    user = limited("~*", "+@all", "&news")
+    assert user.publish("news", "hello") == 0
+    assert user.pubsub_channels() == []
+    with pytest.raises(_NO_PERMISSION_ERRORS, match="(?i)no permissions to access"):
+        user.publish("other", "hello")
+    with pytest.raises(_NO_PERMISSION_ERRORS, match="(?i)no permissions to access"):
+        user.execute_command("SUBSCRIBE", "news", "other")
+
+
+def test_acl_deluser(r: ClientType):
+    r.acl_setuser("fakeredis-1", reset=True)
+    r.acl_setuser("fakeredis-2", reset=True)
+    assert r.acl_deluser("fakeredis-1", "fakeredis-2", "fakeredis-3") == 2
+    assert r.acl_deluser("fakeredis-1") == 0
+    with pytest.raises(testtools.RESPONSE_ERRORS, match="The 'default' user cannot be removed"):
+        r.acl_deluser("default")
+
+
+def test_hello_auth(r: ClientType, limited):
+    client = limited("~*", "+@all")
+    client.execute_command("AUTH", "default", "")
+    protocol = client.execute_command("HELLO")
+    protocol = protocol[b"proto"] if isinstance(protocol, dict) else protocol[protocol.index(b"proto") + 1]
+    with pytest.raises((redis.AuthenticationError, valkey.AuthenticationError)):
+        client.execute_command("HELLO", protocol, "AUTH", _ACL_USER, "wrong")
+    assert asbytes(client.acl_whoami()) == b"default"
+    client.execute_command("HELLO", protocol, "AUTH", _ACL_USER, "secret")
+    assert asbytes(client.acl_whoami()) == _ACL_USER.encode()
+
+
+@pytest.mark.fake
+def test_connect_with_credentials():
+    server = fakeredis.FakeServer()
+    fakeredis.FakeRedis(server=server).execute_command("ACL", "SETUSER", "u", "on", ">x", "~*", "+@all", "-get")
+    with pytest.raises(redis.exceptions.NoPermissionError):
+        fakeredis.FakeRedis(server=server, username="u", password="x", protocol=3).get("a")
+    with pytest.raises(redis.AuthenticationError):
+        fakeredis.FakeRedis(server=server, username="u", password="y", protocol=3).get("a")
+    # An application may bring the credentials of its real server, which nobody created here
+    assert fakeredis.FakeRedis(server=server, username="other", password="x", protocol=3).get("a") is None

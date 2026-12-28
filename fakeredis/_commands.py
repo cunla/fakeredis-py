@@ -28,6 +28,16 @@ class Key:
         self.missing_return = missing_return
 
 
+# Where the commands whose signature has no Key take their keys (see Signature.keys)
+_KEYS_BEFORE_LAST_ARG = frozenset(("blpop", "brpop", "bzpopmax", "bzpopmin", "json.mget"))
+_TWO_KEYS = frozenset(("blmovem", "brpoplpush"))
+_NUMKEYS_POSITION: dict[str, int] = {
+    **dict.fromkeys(("eval", "eval_ro", "evalsha", "evalsha_ro", "fcall", "fcall_ro", "blmpop", "bzmpop"), 1),
+    **dict.fromkeys(("lmpop", "zmpop", "sintercard", "sunioncard", "sdiffcard", "msetex"), 0),
+    **dict.fromkeys(("zdiff", "zinter", "zintercard", "zunion", "ts.nrange", "ts.nrevrange"), 0),
+}
+
+
 class Signature:
     def __init__(
         self,
@@ -53,6 +63,32 @@ class Signature:
         delta = len(args) - len(self.fixed)
         if delta < 0 or not self.repeat or delta % len(self.repeat) != 0:
             raise SimpleError(msgs.WRONG_ARGS_MSG6.format(self.name))
+
+    def keys(self, args: Sequence[bytes]) -> list[bytes]:
+        """The keys among the arguments of a call, for ACL rules to be checked against."""
+        if any(isinstance(type_, Key) for type_ in (*self.fixed, *self.repeat)):
+            types = list(self.fixed)
+            types.extend(self.repeat[i % len(self.repeat)] for i in range(len(args) - len(types)) if self.repeat)
+            return [arg for arg, type_ in zip(args, types) if isinstance(type_, Key)]
+        # The rest take their arguments as plain bytes, and find the keys among them on their own.
+        if self.name in _KEYS_BEFORE_LAST_ARG:
+            return list(args[:-1])
+        if self.name in _TWO_KEYS:
+            return list(args[:2])
+        if self.name == "ts.read":
+            return list(args[:1])
+        if self.name in _NUMKEYS_POSITION:
+            position = _NUMKEYS_POSITION[self.name]
+            if len(args) <= position or not args[position].isdigit():
+                return []  # the command itself refuses these
+            step = 2 if self.name == "msetex" else 1
+            first = position + 1
+            return list(args[first : first + int(args[position]) * step : step])
+        if self.name in ("xread", "xreadgroup"):
+            streams = next((i for i, arg in enumerate(args) if arg.lower() == b"streams"), len(args))
+            keys_and_ids = args[streams + 1 :]
+            return list(keys_and_ids[: len(keys_and_ids) // 2])
+        return []
 
     def apply(self, args: Sequence[Any], db: Database) -> tuple[Any] | tuple[list[Any], list[CommandItem]]:
         """Returns a tuple, which is either:
