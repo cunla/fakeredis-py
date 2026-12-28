@@ -24,6 +24,7 @@ class ConnectionCommandsMixin(CommandsMixinBase):
         super().__init__(*args, **kwargs)
         self._db_num: int
         self._pubsub: int
+        self._shard_pubsub: int
         self._transaction: list[Any] | None
         self._transaction_failed: bool
         self._killed: bool
@@ -341,6 +342,7 @@ class ConnectionCommandsMixin(CommandsMixinBase):
                 if not subs:
                     del subscribers[channel]
         self._pubsub = 0
+        self._shard_pubsub = 0
 
     @command(name="RESET", fixed=(), repeat=(), flags=[msgs.FLAG_NO_SCRIPT, msgs.FLAG_TRANSACTION])
     def reset(self) -> SimpleString:

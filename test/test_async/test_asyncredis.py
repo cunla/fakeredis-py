@@ -326,3 +326,21 @@ async def test_blocking_operation_cancel(async_redis: AsyncClientType):
     except asyncio.CancelledError:
         pass
     await asyncio.wait_for(async_redis.get("test"), timeout=1)
+
+
+@pytest.mark.asyncio
+async def test_subscribe_with_execute_command(create_async_connection):
+    r = create_async_connection(socket_timeout=0.1)
+    if testtools.get_protocol_version(r) == 2:
+        assert await r.execute_command("subscribe", "foo") == [b"subscribe", b"foo", 1]
+    else:
+        # RESP3 confirms a subscription with a push message only, which is no reply to the command.
+        with pytest.raises((redis.TimeoutError, valkey.TimeoutError)):
+            await r.execute_command("subscribe", "foo")
+
+
+@pytest.mark.fake
+@pytest.mark.asyncio
+async def test_socket_timeout_leaves_blocking_commands_alone():
+    r = fakeredis.FakeAsyncRedis(server=fakeredis.FakeServer(), socket_timeout=0.05)
+    assert await r.blpop("missing", timeout=0.3) is None
