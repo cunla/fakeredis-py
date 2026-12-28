@@ -54,6 +54,9 @@ toc_depth: 2
 - fix: clients respect `socket_timeout` when no reply comes, raising `TimeoutError` instead of waiting forever. Blocking
   commands such as `BLPOP` still wait for their own timeout
 - fix: `TcpFakeServer` sends pub/sub messages to RESP3 clients as push messages
+- fix: `UNSUBSCRIBE`, `PUNSUBSCRIBE` and `SUNSUBSCRIBE` without arguments are confirmed when there are no subscriptions,
+  instead of leaving the client waiting for a reply
+- fix: confirmations of shard channel subscriptions count those only, and the others leave them out
 - perf: `ZPOPMIN` and `ZPOPMAX` take time in proportion to the count, instead of copying the whole sorted set
 - perf: `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` only visit the indexes they are asked for
 

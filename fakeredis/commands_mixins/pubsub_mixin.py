@@ -17,16 +17,29 @@ class PubSubCommandsMixin(CommandsMixinBase):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self._pubsub = 0  # Count of subscriptions
+        self._pubsub = 0  # Count of subscriptions, of every kind
+        self._shard_pubsub = 0  # How many of those are in the server's separate registry of shard channels
+
+    def _count_subscription(self, subscribers: dict[bytes, Any], change: int) -> None:
+        self._pubsub += change
+        if subscribers is self._server.ssubscribers:
+            self._shard_pubsub += change
+
+    def _confirm(self, mtype: bytes, channel: bytes | None, subscribers: dict[bytes, Any]) -> None:
+        """Confirm a change of subscription, with the number left: of shard channels, or of channels and patterns."""
+        is_shard = subscribers is self._server.ssubscribers
+        count = self._shard_pubsub if is_shard else self._pubsub - self._shard_pubsub
+        if channel is None and self._server.server_type == "dragonfly":
+            count = 0  # whatever other subscriptions there are
+        self.put_push([mtype, channel, count])
 
     def _subscribe(self, channels: Iterable[bytes], subscribers: dict[bytes, Any], mtype: bytes) -> NoResponse:
         for channel in channels:
             subs = subscribers[channel]
             if self not in subs:
                 subs.add(self)
-                self._pubsub += 1
-            msg = [mtype, channel, self._pubsub]
-            self.put_push(msg)
+                self._count_subscription(subscribers, 1)
+            self._confirm(mtype, channel, subscribers)
         return NoResponse()
 
     def _unsubscribe(self, channels: Iterable[bytes], subscribers: dict[bytes, Any], mtype: bytes) -> NoResponse:
@@ -35,15 +48,17 @@ class PubSubCommandsMixin(CommandsMixinBase):
             for channel, subs in subscribers.items():
                 if self in subs:
                     channels.append(channel)
+            if not channels:
+                # There is a confirmation even if there was nothing to unsubscribe from.
+                self._confirm(mtype, None, subscribers)
         for channel in channels:
             subs = subscribers.get(channel, set())
             if self in subs:
                 subs.remove(self)
                 if not subs:
                     del subscribers[channel]
-                self._pubsub -= 1
-            msg = [mtype, channel, self._pubsub]
-            self.put_push(msg)
+                self._count_subscription(subscribers, -1)
+            self._confirm(mtype, channel, subscribers)
         return NoResponse()
 
     def _numsub(self, subscribers: dict[bytes, Any], *channels: bytes) -> list[Any]:
