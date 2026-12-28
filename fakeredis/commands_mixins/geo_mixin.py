@@ -25,6 +25,11 @@ GEO_COUNT_MUST_BE_POSITIVE_MSG = "ERR COUNT must be > 0"
 GEO_ANY_REQUIRES_COUNT_MSG = "ERR the ANY argument requires COUNT argument"
 GEO_SEARCH_FROM_MSG = "ERR exactly one of FROMMEMBER or FROMLONLAT can be specified for {}"
 GEO_SEARCH_BY_MSG = "ERR exactly one of {} can be specified for {}"
+GEORADIUS_STORE_WITH_MSG = (
+    "ERR STORE option in GEORADIUS is not compatible with WITHDIST, WITHHASH and WITHCOORD options"
+)
+# The wording of Redis 6 and Dragonfly, which also names the command that was sent
+GEORADIUS_STORE_WITH_MSG6 = "ERR STORE option in {} is not compatible with WITHDIST, WITHHASH and WITHCOORDS options"
 GEOSEARCHSTORE_WITH_MSG = "ERR GEOSEARCHSTORE is not compatible with WITHDIST, WITHHASH and WITHCOORD options"
 
 _UNIT_TO_M = {b"km": 0.001, b"mi": 0.000621371, b"ft": 3.28084, b"m": 1}
@@ -155,13 +160,21 @@ class GeoCommandsMixin(CommandsMixinBase):
         db_item.writeback()
         return len(geo_results)
 
-    def _georadius(self, key: CommandItem, long: float, lat: float, radius: float, *args: bytes) -> list[bytes] | int:
+    def _georadius(
+        self, cmd_name: str, key: CommandItem, long: float, lat: float, radius: float, *args: bytes
+    ) -> list[bytes] | int:
         (withcoord, withdist, withhash, count, count_any, asc, desc, store, storedist), _left_args = extract_args(
             args,
             ("withcoord", "withdist", "withhash", "+count", "any", "asc", "desc", "*store", "*storedist"),
             error_on_unexpected=False,
             left_from_first_unexpected=False,
         )
+        if (store or storedist) and (withcoord or withdist or withhash):
+            if self.server_type == "dragonfly":
+                raise SimpleError(GEORADIUS_STORE_WITH_MSG6.format(cmd_name))
+            if self.version < (7,):
+                raise SimpleError(GEORADIUS_STORE_WITH_MSG6.format("GEORADIUS"))
+            raise SimpleError(GEORADIUS_STORE_WITH_MSG)
         count = count or sys.maxsize
         conv = translate_meters_to_unit(args[0]) if len(args) >= 1 else 1
         geo_results: list[GeoResult] = _find_near(
@@ -268,7 +281,7 @@ class GeoCommandsMixin(CommandsMixinBase):
 
     @command(name="GEORADIUS", fixed=(Key(ZSet), Float, Float, Float), repeat=(bytes,))
     def georadius(self, key: CommandItem, long: float, lat: float, radius: float, *args: bytes) -> list[bytes] | int:
-        return self._georadius(key, long, lat, radius, *args)
+        return self._georadius("GEORADIUS", key, long, lat, radius, *args)
 
     def _member_position(self, key: CommandItem, member_name: bytes) -> tuple[float, float]:
         member_score = key.value.get(member_name)
@@ -285,7 +298,7 @@ class GeoCommandsMixin(CommandsMixinBase):
     @command(name="GEORADIUSBYMEMBER", fixed=(Key(ZSet), bytes, Float), repeat=(bytes,))
     def georadiusbymember(self, key: CommandItem, member_name: bytes, radius: float, *args: bytes) -> list[bytes] | int:
         lat, long = self._member_position(key, member_name)
-        return self._georadius(key, long, lat, radius, *args)
+        return self._georadius("GEORADIUSBYMEMBER", key, long, lat, radius, *args)
 
     @command(name="GEORADIUSBYMEMBER_RO", fixed=(Key(ZSet), bytes, Float), repeat=(bytes,))
     def georadiusbymember_ro(self, key: CommandItem, member_name: bytes, radius: float, *args: float) -> list[Any]:

@@ -8,6 +8,7 @@ import valkey
 from fakeredis._typing import ClientType
 
 from .. import testtools
+from ..testtools import RESPONSE_ERRORS, raw_command
 
 
 def test_append(r: ClientType):
@@ -206,6 +207,13 @@ def test_mset_with_no_keys(r: ClientType):
     with pytest.raises(Exception) as ctx:
         r.mset({})
     assert isinstance(ctx.value, (redis.ResponseError, valkey.ResponseError))
+
+
+@pytest.mark.parametrize("command", ["MSET", "MSETNX"])
+def test_mset_with_a_key_without_a_value(r: ClientType, command: str):
+    with pytest.raises(RESPONSE_ERRORS, match="(?i)^wrong number of arguments for '?mset"):
+        raw_command(r, command, "foo", "one", "bar")
+    assert r.exists("foo") == 0
 
 
 def test_mset(r: ClientType):

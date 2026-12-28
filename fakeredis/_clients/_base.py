@@ -5,9 +5,8 @@ from typing import Any, cast
 
 import redis
 
-from fakeredis._clients._setup import default_driver_info
+from fakeredis._clients._setup import build_server_key, default_driver_info
 from fakeredis._core import FakeSelector, FakeServer
-from fakeredis._core._server import _create_version
 from fakeredis._typing import ServerType, VersionType
 from fakeredis.model import ClientInfo
 
@@ -17,6 +16,8 @@ _UNDECODED_TYPES = frozenset((bytes, int, float, type(None)))
 
 
 class FakeBaseConnectionMixin:
+    db: int  # set by the client library's connection class this mixin is combined with
+
     def __init__(
         self,
         *args: Any,
@@ -37,19 +38,19 @@ class FakeBaseConnectionMixin:
         self.server_key: str
         self._sock = None
         self._selector: FakeSelector | None = None
-        self._server = server
         self._client_class = client_class
         self._lua_modules = lua_modules
         self._writer = writer
-        if self._server is None:
+        if server is None:
             if "path" in kwargs:
-                self.server_key = kwargs.pop("path")
+                address = kwargs.pop("path")
             else:
                 host, port = kwargs.get("host"), kwargs.get("port")
-                self.server_key = f"{host}:{port}"
-            self.server_key += f":{server_type}:v{_create_version(version)[0]}"
-            self._server = FakeServer.get_server(self.server_key, server_type=server_type, version=version)
-            self._server.connected = connected
+                address = f"{host}:{port}"
+            self.server_key = build_server_key(address, server_type, version)
+            server = FakeServer.get_server(self.server_key, server_type=server_type, version=version)
+            server.connected = connected
+        self._server: FakeServer = server
         client_info_arg = kwargs.pop("client_info", {})
         driver_info = default_driver_info(type(self), kwargs)
         if driver_info is not None:
@@ -125,7 +126,7 @@ class FakeBaseConnectionMixin:
         return None
 
     def repr_pieces(self) -> list[tuple[str, Any]]:
-        pieces = [("server", self._server), ("db", self.db)]  # type: ignore[attr-defined]
+        pieces = [("server", self._server), ("db", self.db)]
         if self.client_name:
             pieces.append(("client_name", self.client_name))
         return pieces

@@ -2,9 +2,6 @@ INVALID_EXPIRE_MSG = "ERR invalid expire time in {}"
 INVALID_EXPIRE_MSG_REDIS_8 = "ERR invalid expire time in '{}' command"
 WRONGTYPE_MSG = "WRONGTYPE Operation against a key holding the wrong kind of value"
 SYNTAX_ERROR_MSG = "ERR syntax error"
-SYNTAX_ERROR_LIMIT_ONLY_WITH_MSG = (
-    "ERR syntax error, LIMIT is only supported in combination with either BYSCORE or BYLEX"
-)
 INVALID_HASH_MSG = "ERR hash value is not an integer"
 NO_SUCH_FIELDSET_MSG = "ERR no such fieldset"
 DUPLICATE_FIELDSET_FIELD_MSG = "ERR duplicate field name in fieldset"

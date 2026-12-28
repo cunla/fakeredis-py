@@ -10,6 +10,8 @@ import uuid
 import warnings
 from typing import Any, Callable, Dict, FrozenSet, Optional, Set, Tuple, Type
 
+from fakeredis._core import FakeServer
+from fakeredis._core._server import _create_version
 from fakeredis._typing import lib_version
 
 # Closure variable names under which redis-py's ``deprecated_args`` decorator keeps the names of deprecated arguments.
@@ -69,6 +71,11 @@ def _init_parameters(init: Callable[..., Any]) -> Tuple[Tuple[inspect.Parameter,
     return tuple(inspect.signature(init).parameters.values())[1:], frozenset(_get_args_to_warn(init))
 
 
+def build_server_key(address: str, server_type: Any, version: Any) -> str:
+    """The name clients on the same address, server type and major version share a ``FakeServer`` by."""
+    return f"{address}:{server_type}:v{_create_version(version)[0]}"
+
+
 def convert_args_kwargs(klass: Type[object], *args: Any, **kwargs: Any) -> Dict[str, Any]:
     """Interpret the positional and keyword arguments according to the version of redis in use"""
     parameters, args_to_warn = _init_parameters(klass.__init__)
@@ -125,6 +132,7 @@ def build_client_kwds(
     classes; the caller still applies any lib_name / driver_info handling specific to its client library.
     """
     kwds = convert_args_kwargs(client_class, *args, **kwargs)
+    has_address = "host" in kwargs or "path" in kwargs or len(args) > 0
     kwds["server"] = server
     if connected is not None:
         kwds["connected"] = connected
@@ -146,7 +154,13 @@ def build_client_kwds(
             "client_class": client_class,
         }
         connection_kwargs.update({arg: kwds[arg] for arg in _CONNECTION_POOL_KWARGS if arg in kwds})
-        kwds["connection_pool"] = connection_pool_class(**connection_kwargs)
+        pool = connection_pool_class(**connection_kwargs)
+        if server is None and not has_address:
+            # Only this client knows the generated host, so its data should go when the client does. The pool holds the
+            # server, since connections come and go.
+            key = build_server_key(f"{kwds['host']}:{kwds.get('port')}", server_type, version)
+            pool._fakeredis_server = FakeServer.create_anonymous_server(key, version, server_type)
+        kwds["connection_pool"] = pool
     # Report fakeredis, not the client library, in CLIENT SETINFO / CLIENT INFO.
     if "lib_name" in kwds and "lib_version" in kwds and "driver_info" not in kwds:
         kwds["lib_name"] = "fakeredis"
@@ -182,7 +196,7 @@ def _accepts_driver_info(connection_class: Type[Any]) -> bool:
 def _client_lib_version() -> Any:
     from redis.utils import get_lib_version
 
-    return get_lib_version()  # type: ignore[no-untyped-call]
+    return get_lib_version()
 
 
 def default_driver_info(connection_class: Type[Any], kwargs: Dict[str, Any]) -> Any:

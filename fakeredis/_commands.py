@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from . import _msgs as msgs
 from ._core import CommandItem, Database
-from ._typing import ServerType, VersionType
+from ._typing import ServerType
 from .model import SimpleError
 
 SUPPORTED_COMMANDS: dict[str, Signature] = {}  # Dictionary of supported commands name => Signature
@@ -54,25 +54,19 @@ class Signature:
         self.command_args = args
         self.server_types: set[ServerType] = set(server_types)
 
-    def check_arity(self, args: Sequence[Any], version: VersionType) -> None:
+    def check_arity(self, args: Sequence[Any]) -> None:
         if len(args) == len(self.fixed):
             return
         delta = len(args) - len(self.fixed)
-        if delta < 0 or not self.repeat:
-            msg = msgs.WRONG_ARGS_MSG6.format(self.name)
-            raise SimpleError(msg)
-        if delta % len(self.repeat) != 0:
-            msg = msgs.WRONG_ARGS_MSG7 if version >= (7,) else msgs.WRONG_ARGS_MSG6.format(self.name)
-            raise SimpleError(msg)
+        if delta < 0 or not self.repeat or delta % len(self.repeat) != 0:
+            raise SimpleError(msgs.WRONG_ARGS_MSG6.format(self.name))
 
-    def apply(
-        self, args: Sequence[Any], db: Database, version: VersionType
-    ) -> tuple[Any] | tuple[list[Any], list[CommandItem]]:
+    def apply(self, args: Sequence[Any], db: Database) -> tuple[Any] | tuple[list[Any], list[CommandItem]]:
         """Returns a tuple, which is either:
         - transformed args and a dict of CommandItems; or
         - a single containing a short-circuit return value
         """
-        self.check_arity(args, version)
+        self.check_arity(args)
 
         types = list(self.fixed)
         types.extend([self.repeat[i % len(self.repeat)] for i in range(len(args) - len(types))])

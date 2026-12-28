@@ -22,6 +22,8 @@ __all__ = [
     "parse_random_count_args",
 ]
 
+from fakeredis.model._general import compile_pattern
+
 from ._command_args_parsing import (
     LLONG_MAX,
     DbIndex,
@@ -41,7 +43,6 @@ from ._helpers import (
     SimpleString,
     casematch,
     casematch_any,
-    compile_pattern,
     decode_command_bytes,
     fix_range,
     fix_range_string,

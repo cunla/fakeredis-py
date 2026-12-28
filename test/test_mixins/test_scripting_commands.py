@@ -1,4 +1,5 @@
 import gc
+import hashlib
 import logging
 import weakref
 from collections.abc import Callable
@@ -11,7 +12,7 @@ import valkey
 import fakeredis
 from fakeredis._typing import ClientType
 from test.conftest import ServerDetails
-from test.testtools import raw_command
+from test.testtools import RESPONSE_ERRORS, raw_command
 
 _ = pytest.importorskip("lupa")
 
@@ -156,6 +157,32 @@ def test_eval_table(r: ClientType):
     """
     val = r.eval(lua, 0)
     assert val == [b"foo", b"bar"]
+
+
+@pytest.mark.parametrize("script", ["return foo", "local x = foo; return 1", "return foo.bar", "return _G['foo']"])
+def test_eval_missing_global(r: ClientType, script: str):
+    with pytest.raises(RESPONSE_ERRORS, match="Script attempted to access nonexistent global variable 'foo'"):
+        r.eval(script, 0)
+    assert r.eval("return 1", 0) == 1  # the runtime is still usable
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+def test_eval_missing_global_error_location(r: ClientType, real_server_details: ServerDetails):
+    script = "local x = 1\nreturn foo"
+    with pytest.raises(RESPONSE_ERRORS) as ctx:
+        r.eval(script, 0)
+    sha = f"{hashlib.sha1(script.encode()).hexdigest()}, "
+    if real_server_details.server_type == "valkey" and real_server_details.server_version >= (9, 1):
+        sha = ""  # Valkey 9.1 no longer names the script
+    message = "user_script:2: Script attempted to access nonexistent global variable 'foo'"
+    assert str(ctx.value) == f"{message} script: {sha}on @user_script:2."
+
+
+def test_eval_missing_global_can_be_caught(r: ClientType):
+    assert r.eval("local ok = pcall(function() return foo end); return ok and 1 or 0", 0) == 0
+    assert r.eval("return rawget(_G, 'foo')", 0) is None
+    assert r.eval("return redis.nosuch", 0) is None  # only globals are checked
 
 
 def test_eval_table_with_nil(r: ClientType):
@@ -743,6 +770,13 @@ def test_eval_cjson_array(r: ClientType) -> None:
     assert val == 1
 
 
+def test_eval_cjson_empty_table_is_an_object(r: ClientType) -> None:
+    assert r.eval("return cjson.encode({})", 0) == b"{}"
+    assert r.eval("return cjson.encode({a={}})", 0) == b'{"a":{}}'
+    assert r.eval("return cjson.encode({{}})", 0) == b"[{}]"
+    assert r.eval("return cjson.encode(cjson.decode('[]'))", 0) == b"{}"
+
+
 def test_eval_cjson_dict_array(r: ClientType) -> None:
     # lua tables allow a combination of array and dict, cjson should treat this as dict with int keys
     lua = """
@@ -920,3 +954,30 @@ def test_eval_global_variable_does_not_break_later_scripts(r: ClientType):
     assert isinstance(ctx.value, (redis.ResponseError, valkey.ResponseError))
     assert r.eval("return redis.call('set', KEYS[1], ARGV[1])", 1, "foo", "bar") == b"OK"
     assert r.get("foo") == b"bar"
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+def test_eval_ro(r: ClientType):
+    r.set("foo", "bar")
+    script = "return redis.call('GET', KEYS[1])"
+    assert raw_command(r, "EVAL_RO", script, 1, "foo") == b"bar"
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+def test_eval_ro_refuses_writes(r: ClientType):
+    r.set("foo", "bar")
+    script = "return redis.call('SET', KEYS[1], 'x')"
+    with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
+        raw_command(r, "EVAL_RO", script, 1, "foo")
+    with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
+        raw_command(r, "EVAL_RO", "return redis.pcall('DEL', KEYS[1])", 1, "foo")
+    assert r.get("foo") == b"bar"
+    r.eval(script, 1, "foo")  # EVAL may still write afterwards
+    assert r.get("foo") == b"x"
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_eval_ro_refuses_publish(r: ClientType):
+    with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
+        raw_command(r, "EVAL_RO", "return redis.call('PUBLISH', 'channel', 'message')", 0)

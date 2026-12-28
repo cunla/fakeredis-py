@@ -13,6 +13,7 @@ from redis.commands.json.path import Path
 from fakeredis._typing import ClientType
 from test import testtools
 from test.conftest import ServerDetails
+from test.testtools import RESPONSE_ERRORS, raw_command
 
 json_tests = pytest.importorskip("jsonpath_ng")
 pytestmark = []
@@ -28,6 +29,56 @@ def test_jsonsetnx(r: ClientType):
     assert r.json().set("test_key", "$", {}, nx=True, decode_keys=True) is True
     assert r.json().set(key, "$.group", {}, nx=True) is True
     assert r.json().set("test_key", "$.group", {"data": "value"}, nx=True) is None
+
+
+def test_json_arrindex_finds_last_element(r: ClientType, real_server_details: ServerDetails):
+    r.json().set("j", "$", [1, 2, 3, 1])
+    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "3") == [2]
+    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "1") == [3]
+    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "1", "0") == [3]  # a stop of 0 is the end of the array
+    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "-1") == [3]
+    # A start past the end is the last element, except for KiviDB
+    past_the_end = -1 if real_server_details.server_type == "kividb" else 3
+    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "99") == [past_the_end]
+    r.json().set("empty", "$", [])
+    assert raw_command(r, "JSON.ARRINDEX", "empty", "$", "1") == [-1]
+
+
+@pytest.mark.unsupported_server_types("valkey", "dragonfly")  # Dragonfly's stop is inclusive
+def test_json_arrindex_stop_is_exclusive(r: ClientType):
+    r.json().set("j", "$", [1, 2, 3, 1])
+    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "1", "3") == [-1]
+    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "1", "1", "-1") == [-1]
+    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "3", "0", "-1") == [2]
+    assert raw_command(r, "JSON.ARRINDEX", "j", "$", "3", "0", "99") == [2]
+
+
+def test_json_set_new_key_must_be_at_root(r: ClientType, real_server_details: ServerDetails):
+    error = (
+        "no such key" if real_server_details.server_type == "dragonfly" else "new objects must be created at the root"
+    )
+    for path in ("$.a", ".a"):
+        with pytest.raises(RESPONSE_ERRORS, match=error):
+            raw_command(r, "JSON.SET", "new", path, "1")
+        with pytest.raises(RESPONSE_ERRORS, match=error):
+            raw_command(r, "JSON.SET", "new", path, "1", "NX")
+    assert r.exists("new") == 0
+
+
+@pytest.mark.unsupported_server_types("valkey", "dragonfly", "kividb")
+def test_json_set_new_key_not_at_root_xx(r: ClientType):
+    assert raw_command(r, "JSON.SET", "new", "$.a", "1", "XX") is None
+    assert r.exists("new") == 0
+
+
+@pytest.mark.unsupported_server_types("valkey", "dragonfly", "kividb")  # KiviDB stores the pairs before the bad one
+@pytest.mark.supported_server_versions(min_redis_ver="7.1")
+def test_json_mset_new_key_must_be_at_root(r: ClientType):
+    r.json().set("old", "$", {"a": 1})
+    with pytest.raises(RESPONSE_ERRORS, match="new objects must be created at the root"):
+        raw_command(r, "JSON.MSET", "old", "$.a", "2", "new", "$.a", "1")
+    assert r.json().get("old") == {"a": 1}
+    assert r.exists("new") == 0
 
 
 def test_jsonget(r: ClientType):
@@ -52,6 +103,16 @@ def test_jsonget(r: ClientType):
     assert r.json().get("foo") == {"x": "bar"}
     assert r.json().get("foo", Path("$.a"), Path("$.x")) == {"$.a": [], "$.x": ["bar"]}
     assert r.json().get("unknown", "$") is None
+
+
+def test_json_get_without_path_returns_the_document(r: ClientType):
+    # redis-py's json().get() always sends a path, so send the command as it is
+    data = {"a": 1, "b": [1, 2]}
+    r.json().set("doc", Path.root_path(), data)
+    reply = testtools.raw_command(r, "JSON.GET", "doc")
+    assert json.loads(reply) == data
+    assert reply == testtools.raw_command(r, "JSON.GET", "doc", ".")
+    assert reply == testtools.raw_command(r, "JSON.GET", "doc", "NOESCAPE")
 
 
 def test_json_setgetdeleteforget(r: ClientType):

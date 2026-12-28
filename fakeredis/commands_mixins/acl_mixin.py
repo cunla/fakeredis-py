@@ -7,7 +7,9 @@ from fakeredis._commands import command
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import AccessControlList, SimpleError, get_categories, get_commands_by_category
 
-from .helpers import OK, Int, SimpleString, casematch
+from .helpers import OK, Int, SimpleString, casematch, compile_pattern
+
+_CONFIG_ONE_NAME_MSG = "ERR Unknown subcommand or wrong number of arguments for 'GET'. Try CONFIG HELP."
 
 
 class AclCommandsMixin(CommandsMixinBase):
@@ -78,6 +80,23 @@ class AclCommandsMixin(CommandsMixinBase):
         for i in range(0, len(args), 2):
             self._server_config[args[i]] = args[i + 1]
         return OK
+
+    @command(name="CONFIG GET", fixed=(bytes,), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
+    def config_get(self, *names: bytes) -> dict[bytes, bytes]:
+        if len(names) > 1 and (self.server_type == "dragonfly" or self.version < (7,)):
+            raise SimpleError(_CONFIG_ONE_NAME_MSG)
+        settings = self._server.config_settings()
+        found: dict[bytes, bytes] = {}
+        for name in names:
+            lowercase = name.lower()
+            if any(char in name for char in b"*?["):
+                pattern = compile_pattern(lowercase)
+                found.update({setting: value for setting, value in settings.items() if pattern.match(setting)})
+            elif lowercase in settings and lowercase not in map(bytes.lower, found):
+                # Redis 7 looks a plain name up as it is, and spells it in the reply the way it was asked for
+                as_asked = self.version >= (7,) and self.server_type in ("redis", "valkey")
+                found[name if as_asked else lowercase] = settings[lowercase]
+        return found
 
     @command(name="AUTH", fixed=(), repeat=(bytes,))
     def _auth(self, *args: bytes) -> SimpleString:
