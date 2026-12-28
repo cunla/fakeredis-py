@@ -243,3 +243,53 @@ def test_info_in_transaction(r: ClientType):
 @run_test_if_lupa
 def test_info_in_script(r: ClientType):
     assert r.eval("return redis.call('INFO', 'cluster')", 0).startswith(b"# Cluster\r\n")
+
+
+def test_config_get(r: ClientType):
+    assert r.config_get("requirepass") == {"requirepass": ""}
+    assert "maxmemory" in r.config_get("maxmem*")
+    assert "maxmemory" in r.config_get("MAX*emory")
+    assert r.config_get("nosuchsetting") == {}
+
+
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_config_get_defaults(r: ClientType):
+    assert r.config_get("databases") == {"databases": "16"}
+    assert r.config_get("maxmemory-policy") == {"maxmemory-policy": "noeviction"}
+    assert r.config_get("set-max-intset*") == {"set-max-intset-entries": "512"}
+    assert r.config_get("hash-max-ziplist-*") == {"hash-max-ziplist-entries": "512", "hash-max-ziplist-value": "64"}
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_config_get_several_names(r: ClientType):
+    expected = {"databases": "16", "maxmemory-policy": "noeviction"}
+    assert r.config_get("databases", "max*policy", "databases") == expected
+    names = {"hash-max-listpack-entries": "512", "hash-max-listpack-value": "64"}
+    assert r.config_get("hash-max-listpack-*") == names
+
+
+@pytest.mark.supported_server_versions(max_redis_ver="6.2")
+@pytest.mark.unsupported_server_types("valkey", "kividb")
+def test_config_get_takes_one_name_before_redis_7(r: ClientType):
+    with pytest.raises(RESPONSE_ERRORS, match="wrong number of arguments"):
+        raw_command(r, "CONFIG", "GET", "databases", "maxmemory")
+
+
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_config_get_returns_what_was_set(r: ClientType):
+    try:
+        r.config_set("slowlog-max-len", 77)
+        assert r.config_get("slowlog-max-len") == {"slowlog-max-len": "77"}
+    finally:
+        r.config_set("slowlog-max-len", 128)
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+def test_config_ziplist_settings_are_aliases(r: ClientType):
+    try:
+        r.config_set("hash-max-ziplist-value", 32)
+        assert r.config_get("hash-max-*-value") == {"hash-max-listpack-value": "32", "hash-max-ziplist-value": "32"}
+    finally:
+        r.config_set("hash-max-ziplist-value", 64)

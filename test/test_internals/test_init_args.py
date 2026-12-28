@@ -1,3 +1,5 @@
+import gc
+import weakref
 from typing import Any
 from unittest import mock
 
@@ -322,3 +324,52 @@ def test_connection_keeps_the_driver_info_it_is_given():
     c2 = pool_get_connection(fakeredis.FakeRedis(server=server).connection_pool)
     assert c1.driver_info == c2.driver_info
     assert c1.driver_info is not c2.driver_info
+
+
+@pytest.mark.fake
+@pytest.mark.parametrize("client_class", [fakeredis.FakeRedis, fakeredis.FakeStrictRedis])
+def test_server_of_client_without_address_is_freed_with_the_client(client_class: Any):
+    r = client_class()
+    r.set("foo", "bar")
+    server = weakref.ref(pool_get_connection(r.connection_pool)._server)
+    del r
+    gc.collect()
+    assert server() is None
+
+
+@pytest.mark.fake
+@pytest.mark.asyncio
+async def test_server_of_async_client_without_address_is_freed_with_the_client():
+    r = fakeredis.FakeAsyncRedis()
+    await r.set("foo", "bar")
+    server = weakref.ref(r.connection_pool._available_connections[0]._server)
+    await r.connection_pool.disconnect()
+    del r
+    gc.collect()
+    assert server() is None
+
+
+@pytest.mark.fake
+def test_server_of_client_without_address_outlives_its_connections():
+    r = fakeredis.FakeRedis()
+    r.set("foo", "bar")
+    r.connection_pool.disconnect()
+    r.connection_pool.reset()
+    gc.collect()
+    assert r.get("foo") == b"bar"
+
+
+@pytest.mark.fake
+def test_client_without_address_shares_its_server_by_connection_kwargs():
+    """Libraries such as rq build a second client from the connection kwargs of the first."""
+    r = fakeredis.FakeRedis()
+    r.set("foo", "bar")
+    other = fakeredis.FakeRedis(host=r.connection_pool.connection_kwargs["host"])
+    assert other.get("foo") == b"bar"
+
+
+@pytest.mark.fake
+def test_server_of_client_with_address_outlives_the_client():
+    fakeredis.FakeRedis(host="outlives-the-client").set("foo", "bar")
+    gc.collect()
+    assert fakeredis.FakeRedis(host="outlives-the-client").get("foo") == b"bar"

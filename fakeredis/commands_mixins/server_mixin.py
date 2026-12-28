@@ -68,8 +68,7 @@ class ServerCommandsMixin(CommandsMixinBase):
 
     @command(name="COMMAND INFO", fixed=(), repeat=(bytes,))
     def command_info(self, *commands: bytes) -> list[Any]:
-        res = [get_command_info(cmd) for cmd in commands]
-        return res
+        return [None if info is None else info.reply() for info in map(get_command_info, commands)]
 
     @command(name="COMMAND COUNT", fixed=(), repeat=())
     def command_count(self) -> int:
@@ -77,8 +76,7 @@ class ServerCommandsMixin(CommandsMixinBase):
 
     @command(name="COMMAND", fixed=(), repeat=())
     def command_(self) -> list[Any]:
-        res = [get_command_info(cmd) for cmd in get_all_commands_info()]
-        return res
+        return [info.reply() for info in get_all_commands_info().values()]
 
     @command(name="INFO", fixed=(), repeat=(bytes,))
     def info(self, *sections: bytes) -> bytes:

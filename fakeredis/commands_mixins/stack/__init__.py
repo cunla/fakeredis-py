@@ -13,7 +13,7 @@ except ImportError:
 
 
 try:
-    from jsonpath_ng.ext import parse  # noqa: F401
+    from jsonpath_ng.ext.parser import parse  # noqa: F401
     from redis.commands.json.path import Path  # noqa: F401
 
     from ._json_mixin import JSONCommandsMixin

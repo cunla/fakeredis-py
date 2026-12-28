@@ -5,7 +5,7 @@ import valkey
 from fakeredis._typing import ClientType
 from test import testtools
 from test.conftest import ServerDetails
-from test.testtools import raw_command, resp_conversion
+from test.testtools import RESPONSE_ERRORS, raw_command, resp_conversion
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7.4")
@@ -30,6 +30,12 @@ def test_hstrlen_missing(r: ClientType):
 def test_hstrlen(r: ClientType):
     r.hset("foo", "key", "value")
     assert r.hstrlen("foo", "key") == 5
+
+
+def test_hset_with_a_field_without_a_value(r: ClientType):
+    with pytest.raises(RESPONSE_ERRORS, match="^wrong number of arguments for 'hset' command"):
+        raw_command(r, "HSET", "foo", "key", "value", "other")
+    assert r.exists("foo") == 0
 
 
 def test_hset_then_hget(r: ClientType):

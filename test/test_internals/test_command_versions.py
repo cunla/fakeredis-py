@@ -11,8 +11,7 @@ from packaging.version import Version
 import fakeredis
 from fakeredis._commands import SUPPORTED_COMMANDS
 from fakeredis._typing import VersionType
-from fakeredis.model import is_command_in_version
-from fakeredis.model._command_info import _COMMAND_SINCE
+from fakeredis.model import get_all_commands_info, is_command_in_version
 from test.testtools import REDIS_PY_VERSION, run_test_if_lupa_installed, run_test_if_redispy_ver
 
 # (command, the Redis version that added it)
@@ -109,7 +108,8 @@ def test_commands_since_matches_the_real_server(real_server_details: Any, real_s
     real = redis.StrictRedis(*real_server_address)
     disagree = []
     for cmd in sorted(SUPPORTED_COMMANDS):
-        if cmd.encode() not in _COMMAND_SINCE or (" " in cmd and version < (7,)):  # container|subcommand needs 7.0
+        info = get_all_commands_info().get(cmd.encode())
+        if info is None or info.since is None or (" " in cmd and version < (7,)):  # container|subcommand needs 7.0
             continue
         known = real.execute_command("COMMAND INFO", cmd.replace(" ", "|"))[0] is not None
         if known != is_command_in_version(cmd.encode(), version):

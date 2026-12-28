@@ -164,10 +164,35 @@ def test_function_names_are_checked(r: ClientType, real_server_details: ServerDe
     else:
         # Redis checks a function's name against the rules for library names.
         assert _error(r, "FUNCTION", "LOAD", bad_name) == f"Error registering functions: ERR Library names {rules}"
-        assert (
-            _error(r, "FUNCTION", "LOAD", registered_twice)
-            == "Error registering functions: ERR Function already exists in the library"
-        )
+        if real_server_details.redis_version >= (8, 12):
+            # Redis 8.12 lets a later registration replace an earlier one, so RDB files holding such libraries load.
+            assert raw_command(r, "FUNCTION", "LOAD", registered_twice) == b"lib"
+            assert raw_command(r, "FCALL", "f", 0) == 2
+        else:
+            assert (
+                _error(r, "FUNCTION", "LOAD", registered_twice)
+                == "Error registering functions: ERR Function already exists in the library"
+            )
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="8.12")
+@pytest.mark.unsupported_server_types("valkey", "dragonfly", "kividb")
+def test_function_registered_again_replaces_the_earlier_one(r: ClientType):
+    """Since Redis 8.12 a library's function names match without regard to case, and the last registration wins."""
+    _load(
+        r,
+        "redis.register_function{function_name='foo', callback=function() return 'first' end,",
+        "  description='first', flags={'no-writes'}}",
+        "redis.register_function('other', function() return 'other' end)",
+        "redis.register_function{function_name='Foo', callback=function() return 'last' end, description='last'}",
+    )
+    (library,) = _libraries(r)
+    functions = sorted((_as_dict(function) for function in library[b"functions"]), key=lambda f: f[b"name"])
+    assert functions == [
+        {b"name": b"Foo", b"description": b"last", b"flags": []},
+        {b"name": b"other", b"description": None, b"flags": []},
+    ]
+    assert raw_command(r, "FCALL", "Foo", 0) == b"last"
 
 
 def test_function_load_replace(r: ClientType):

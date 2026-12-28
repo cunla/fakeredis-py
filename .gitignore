@@ -25,3 +25,5 @@ scratch*
 scripts/*.md
 notes.md
 notes*.md
+.ruff_cache
+.openidea

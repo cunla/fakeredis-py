@@ -113,6 +113,7 @@ class BFCommandsMixin(CommandsMixinBase):
                 b"Number of items inserted": key.value.elements_added,
                 b"Expansion rate": key.value.scale if key.value.scale > 0 else None,
             }
+        res: int | None
         if casematch(args[0], b"CAPACITY"):
             res_key = b"Capacity"
             res = key.value.estimated_elements

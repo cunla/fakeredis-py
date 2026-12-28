@@ -209,6 +209,43 @@ def test_xrange_xrevrange_count(r: ClientType):
     assert get_ids(r.xrevrange(stream, count=100)) == ids[::-1]
 
 
+@pytest.mark.supported_server_versions(min_redis_ver="7.4")
+@pytest.mark.unsupported_server_types("dragonfly")
+@pytest.mark.parametrize("kwargs", [{}, {"count": 5}, {"block": 10}])
+def test_xread_plus_reads_the_last_entry(r: ClientType, kwargs: dict[str, int]):
+    r.xadd("s", {"k": 1}, id="1-0")
+    r.xadd("s", {"k": 2}, id="2-0")
+    last_entry = (b"2-0", {b"k": b"2"})
+    expected = resp_conversion(r, {b"s": [[last_entry]]}, [[b"s", [last_entry]]])
+    assert r.xread(streams={"s": "+"}, **kwargs) == expected
+    assert r.xread(streams={"s": "+", "missing": "+"}, **kwargs) == expected
+    assert not r.xread(streams={"missing": "+"}, **kwargs)
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7.4")
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_xread_plus_after_deleting_the_last_entry(r: ClientType, real_server_details: ServerDetails):
+    r.xadd("s", {"k": 1}, id="1-0")
+    r.xadd("s", {"k": 2}, id="2-0")
+    r.xdel("s", "2-0")
+    entry = (b"1-0", {b"k": b"1"})
+    if real_server_details.server_type == "valkey":
+        assert not r.xread(streams={"s": "+"})
+    else:
+        assert r.xread(streams={"s": "+"}) == resp_conversion(r, {b"s": [[entry]]}, [[b"s", [entry]]])
+    r.xdel("s", "1-0")
+    assert not r.xread(streams={"s": "+"})
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7.4")
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+def test_xreadgroup_refuses_plus(r: ClientType):
+    r.xadd("s", {"k": 1}, id="1-0")
+    r.xgroup_create("s", "g", 0)
+    with pytest.raises((redis.ResponseError, valkey.ResponseError), match="The \\+ ID is meaningless"):
+        r.xreadgroup("g", "c", {"s": "+"})
+
+
 def test_xread_count_limits(r: ClientType):
     stream = "stream"
     ids = [r.xadd(stream, {"n": i}, id=f"{i}-0") for i in range(1, 11)]
