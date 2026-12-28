@@ -5,9 +5,8 @@ from typing import Any, cast
 
 import redis
 
-from fakeredis._clients._setup import default_driver_info
+from fakeredis._clients._setup import build_server_key, default_driver_info
 from fakeredis._core import FakeSelector, FakeServer
-from fakeredis._core._server import _create_version
 from fakeredis._typing import ServerType, VersionType
 from fakeredis.model import ClientInfo
 
@@ -44,11 +43,11 @@ class FakeBaseConnectionMixin:
         self._writer = writer
         if server is None:
             if "path" in kwargs:
-                self.server_key = kwargs.pop("path")
+                address = kwargs.pop("path")
             else:
                 host, port = kwargs.get("host"), kwargs.get("port")
-                self.server_key = f"{host}:{port}"
-            self.server_key += f":{server_type}:v{_create_version(version)[0]}"
+                address = f"{host}:{port}"
+            self.server_key = build_server_key(address, server_type, version)
             server = FakeServer.get_server(self.server_key, server_type=server_type, version=version)
             server.connected = connected
         self._server: FakeServer = server
