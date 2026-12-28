@@ -28,6 +28,7 @@ toc_depth: 2
 - fix(client): respect `socket_timeout` when no reply comes, except in blocking commands
 - fix(client): the data of a client created without `server`, `host` or `path` is freed with the client
 - fix(server): `CLIENT LIST TYPE` works, and rejects invalid types and IDs
+- fix(string): `GET`, `STRLEN` and the other string commands work on a HyperLogLog (#696)
 - fix(scripting): `EVALSHA` checks its arguments in the order of a real server, and takes an uppercase SHA1 (#699)
 - fix(generic): `RESTORE` only loads the classes that values are made of, and refuses any other pickle
 - fix(cms): `DUMP` of a count-min sketch works on every Python version

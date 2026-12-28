@@ -1,3 +1,4 @@
+import hashlib
 import time
 from datetime import timedelta
 
@@ -607,3 +608,54 @@ def test_lcs_idx_match_ranges(r: ClientType):
     assert r.lcs("key1", "key2", idx=True, withmatchlen=True) == resp_conversion(
         r, {b"len": 2, b"matches": matches}, [b"matches", matches, b"len", 2]
     )
+
+
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+@pytest.mark.parametrize("count", [0, 1, 100, 2000])
+def test_hyperloglog_is_a_string(r: ClientType, count: int):
+    r.execute_command("PFADD", "h", *(f"element-{i}" for i in range(count)))
+    value = r.get("h")
+    # The highest bit of the cached count says that it is out of date
+    registers = value[16:]
+    assert value[:4] == b"HYLL"
+    assert (
+        hashlib.sha1(registers).hexdigest()
+        == {
+            0: "eb99f41f6592620287cfc309b2ddb3aa605643dc",
+            1: "c44769f26666c7660a98ac08843d69b45d2e8b89",
+            100: "0ae6669a1e3dfd0639723a2b0debee7aa4ae8dfb",
+            2000: "2432794f286f69099803118c153c46d7e43fade2",
+        }[count]
+    )
+    assert r.strlen("h") == len(value)
+    assert r.getrange("h", 0, 3) == b"HYLL"
+    assert r.mget("h", "missing") == [value, None]
+    assert r.set("h", "new", get=True) == value
+
+
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+def test_hyperloglog_string_commands_keep_the_hyperloglog(r: ClientType):
+    r.pfadd("h", "a", "b")
+    r.expire("h", 100)
+    r.get("h")
+    assert r.pfcount("h") == 2
+    assert r.pfadd("h", "c") == 1
+    assert r.pfcount("h") == 3
+    assert r.ttl("h") > 0
+    r.getex("h", persist=True)
+    assert r.ttl("h") == -1
+    assert r.pfcount("h") == 3
+    assert r.getdel("h")[:4] == b"HYLL"
+    assert r.exists("h") == 0
+
+
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+def test_string_is_not_a_hyperloglog(r: ClientType):
+    r.set("s", "value")
+    r.pfadd("h", "a")
+    r.setrange("h", 0, "X")
+    for key in ("s", "h"):
+        with pytest.raises(RESPONSE_ERRORS, match="Key is not a valid HyperLogLog string value"):
+            r.pfadd(key, "a")
+        with pytest.raises(RESPONSE_ERRORS, match="Key is not a valid HyperLogLog string value"):
+            r.pfcount(key)

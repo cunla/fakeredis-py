@@ -13,6 +13,7 @@ from ._command_args_parsing import RedisType
 from ._core import CommandItem, Database
 from ._helpers import SimpleError
 from ._typing import ServerType
+from .model import HyperLogLog
 
 SUPPORTED_COMMANDS: dict[str, Signature] = {}  # Dictionary of supported commands name => Signature
 COMMANDS_WITH_SUB: set[str] = set()  # Commands with sub-commands
@@ -27,6 +28,8 @@ class Key:
         self.type_ = type_
         self.missing_return = missing_return
 
+
+_INVALID_HYPERLOGLOG_MSG = "WRONGTYPE Key is not a valid HyperLogLog string value."
 
 # Where the commands whose signature has no Key take their keys (see Signature.keys)
 _KEYS_BEFORE_LAST_ARG = frozenset(("blpop", "brpop", "bzpopmax", "bzpopmin", "json.mget"))
@@ -116,9 +119,13 @@ class Signature:
         for i, (arg, type_) in enumerate(zip(args_list, types)):
             if isinstance(type_, Key):
                 item = db.get(arg)
-                default = None
+                default = view = None
                 if type_.type_ is not None and item is not None and type(item.value) is not type_.type_:
-                    raise SimpleError(msgs.WRONGTYPE_MSG)
+                    if type_.type_ is HyperLogLog and type(item.value) is bytes:
+                        raise SimpleError(_INVALID_HYPERLOGLOG_MSG)
+                    if type_.type_ is not bytes or type(item.value) is not HyperLogLog:
+                        raise SimpleError(msgs.WRONGTYPE_MSG)
+                    view = item.value.as_string()
                 if (
                     msgs.FLAG_DO_NOT_CREATE not in self.flags
                     and type_.type_ is not None
@@ -126,7 +133,7 @@ class Signature:
                     and type_.type_ is not bytes
                 ):
                     default = type_.type_()
-                args_list[i] = CommandItem(arg, db, item, default=default)
+                args_list[i] = CommandItem(arg, db, item, default=default, view=view)
                 command_items.append(args_list[i])
 
         return args_list, command_items

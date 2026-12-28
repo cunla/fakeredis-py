@@ -159,14 +159,23 @@ class CommandItem:
     It wraps an Item but has extra fields to manage updates and notifications.
     """
 
-    def __init__(self, key: bytes, db: Database, item: CommandItem | None = None, default: Any = None) -> None:
+    def __init__(
+        self,
+        key: bytes,
+        db: Database,
+        item: CommandItem | None = None,
+        default: Any = None,
+        view: bytes | None = None,
+    ) -> None:
+        """`view` is what the command sees in place of the value of `item`, which stays until the command changes it."""
         self._expireat: float | None
         if item is None:
             self._value = default
             self._expireat = None
         else:
-            self._value = item.value
+            self._value = item.value if view is None else view
             self._expireat = item.expireat
+        self._view = view
         self.key = key
         self.db = db
         self._modified = False
@@ -213,7 +222,8 @@ class CommandItem:
                 self.db.pop(self.key, None)
                 return
             item = self.db.setdefault(self.key, Item(None))
-            item.value = self.value
+            if self._view is None or self.value is not self._view:
+                item.value = self.value
             item.expireat = self.expireat
             self.db.schedule_expiry(self.key, self.expireat)
             return
