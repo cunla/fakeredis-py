@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import platform
+import re
 import secrets
 import struct
 import threading
@@ -20,15 +21,22 @@ from fakeredis.model import AccessControlList, Hash
 LOGGER = logging.getLogger("fakeredis")
 
 
+# The version a server emulates unless told otherwise, whatever its type.
+DEFAULT_VERSION: VersionType = (8,)
+# A pre-release, such as 7.4.0-rc1 or 8.0-M02, counts as the release it leads to.
+_VERSION_PATTERN = re.compile(r"(\d+(?:\.\d+)*)(?:-[\w.]+)?", re.ASCII)
+
+
 def _create_version(v: tuple[int, ...] | int | str) -> VersionType:
     if isinstance(v, tuple):
         return v
     if isinstance(v, int):
         return (v,)
     if isinstance(v, str):
-        v_split = v.split(".")
-        return tuple(int(x) for x in v_split)
-    raise ValueError(f"Unsupported version: {v}")
+        match = _VERSION_PATTERN.fullmatch(v)
+        if match is not None:
+            return tuple(int(part) for part in match[1].split("."))
+    raise ValueError(f"Unsupported version: {v!r}")
 
 
 def _version_string(version: tuple[int, ...]) -> str:
@@ -124,7 +132,7 @@ class FakeServer:
 
     def __init__(
         self,
-        version: VersionType = (8,),
+        version: VersionType = DEFAULT_VERSION,
         server_type: ServerType = "redis",
         config: dict[bytes, bytes] | None = None,
     ) -> None:

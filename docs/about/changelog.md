@@ -18,6 +18,7 @@ toc_depth: 2
 - feat(bitmap): implement `BITFIELD_RO`
 - feat(scripting): implement `EVAL_RO` and `EVALSHA_RO`
 - feat(scripting): Lua scripts and functions can use the `bit`, `cmsgpack` and `struct` libraries, and scripts `redis.sha1hex`
+- feat(client): clients emulate version 8 by default, as `FakeServer` and `TcpFakeServer` do; it was 7, or 7.4 with `from_url`
 
 ### 🐛 Bug Fixes
 
@@ -27,6 +28,7 @@ toc_depth: 2
 - fix(client): respect `socket_timeout` when no reply comes, except in blocking commands
 - fix(client): the data of a client created without `server`, `host` or `path` is freed with the client
 - fix(server): `CLIENT LIST TYPE` works, and rejects invalid types and IDs
+- fix(generic): `COPY` no longer reports a keyspace event for the source key
 - fix(hash, string): `HSET`, `MSET` and the like report an incomplete field-value pair with Redis' error
 - fix(set): `SINTERCARD` returns 0 when any key is missing
 - fix(geo): `GEORADIUS` and `GEORADIUSBYMEMBER` refuse `STORE`/`STOREDIST` with `WITHDIST`, `WITHHASH` or `WITHCOORD`
@@ -37,7 +39,13 @@ toc_depth: 2
 - fix(array): `AR*` commands validate indexes, ranges, limits and options as Redis does, also on a missing key
 - fix(array): correct results from `AROP`, `ARRING`, `ARLASTITEMS`, `ARGREP` and `ARINFO` in edge cases
 - fix(topk): match Redis on repeated and colliding items, and leave Python's global `random` generator alone
+- fix(client): `version` accepts pre-releases such as `7.4.0-rc1`, and an invalid version is named in the error
+- fix(server): an unknown subcommand, such as `CLIENT NOPE`, is reported with Redis' error
 - perf: faster `ZPOPMIN`, `ZPOPMAX`, `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` on large keys
+
+### 🧰 Maintenance
+
+- refactor(transactions): move the check of `EXEC` conditions to a helper
 
 ## v2.42.0 - 2026-12-21
 
