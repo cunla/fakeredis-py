@@ -20,6 +20,10 @@ from fakeredis.model import AccessControlList, Hash
 LOGGER = logging.getLogger("fakeredis")
 
 
+# The version a server emulates unless told otherwise, whatever its type.
+DEFAULT_VERSION: VersionType = (8,)
+
+
 def _create_version(v: tuple[int, ...] | int | str) -> VersionType:
     if isinstance(v, tuple):
         return v
@@ -124,7 +128,7 @@ class FakeServer:
 
     def __init__(
         self,
-        version: VersionType = (8,),
+        version: VersionType = DEFAULT_VERSION,
         server_type: ServerType = "redis",
         config: dict[bytes, bytes] | None = None,
     ) -> None:

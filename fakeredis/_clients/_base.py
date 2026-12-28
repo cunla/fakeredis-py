@@ -6,7 +6,7 @@ from typing import Any, cast
 import redis
 
 from fakeredis._clients._setup import build_server_key, default_driver_info
-from fakeredis._core import FakeSelector, FakeServer
+from fakeredis._core import DEFAULT_VERSION, FakeSelector, FakeServer
 from fakeredis._typing import ServerType, VersionType
 from fakeredis.model import ClientInfo
 
@@ -23,7 +23,7 @@ class FakeBaseConnectionMixin:
     def __init__(
         self,
         *args: Any,
-        version: VersionType = (7, 0),
+        version: VersionType = DEFAULT_VERSION,
         server_type: ServerType = "redis",
         server: FakeServer | None = None,
         client_class: type[redis.Redis] = redis.Redis,

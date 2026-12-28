@@ -18,6 +18,7 @@ toc_depth: 2
 - feat(bitmap): implement `BITFIELD_RO`
 - feat(scripting): implement `EVAL_RO` and `EVALSHA_RO`
 - feat(scripting): Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
+- feat(client): clients emulate version 8 by default, as `FakeServer` and `TcpFakeServer` do; it was 7, or 7.4 with `from_url`
 
 ### 🐛 Bug Fixes
 

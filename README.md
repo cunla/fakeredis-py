@@ -156,7 +156,7 @@ thread.join()
 - **RESP2 and RESP3** — connections start in RESP2 and switch when the client sends `HELLO 3`, as with a real
   server. Pub/sub and blocking commands work over the socket too.
 - **Server type and version** — pass `server_type` (`"redis"`, `"valkey"`, `"dragonfly"`, `"kividb"`) and
-  `server_version` (defaults to `(8, 0)`), e.g. `TcpFakeServer(address, server_type="valkey", server_version=(8, 1))`.
+  `server_version` (defaults to `(8,)`), e.g. `TcpFakeServer(address, server_type="valkey", server_version=(8, 1))`.
 - **Free port** — bind to port `0` to let the OS choose one, then read it back from `server.server_address`.
 
 `TcpFakeServer` is a standard-library [`ThreadingTCPServer`][threadingtcpserver], handling each client connection

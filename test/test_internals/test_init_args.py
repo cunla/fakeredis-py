@@ -373,3 +373,23 @@ def test_server_of_client_with_address_outlives_the_client():
     fakeredis.FakeRedis(host="outlives-the-client").set("foo", "bar")
     gc.collect()
     assert fakeredis.FakeRedis(host="outlives-the-client").get("foo") == b"bar"
+
+
+@pytest.mark.fake
+def test_default_version_is_the_same_everywhere():
+    clients = [
+        fakeredis.FakeRedis(),
+        fakeredis.FakeStrictRedis(host="default-version"),
+        fakeredis.FakeRedis.from_url("redis://default-version:6390/0"),
+        fakeredis.FakeRedis(server=fakeredis.FakeServer()),
+    ]
+    for client in clients:
+        assert client.info("server")["redis_version"] == "8.0.0"
+
+
+@pytest.mark.fake
+@pytest.mark.asyncio
+async def test_async_default_version():
+    for client in (fakeredis.FakeAsyncRedis(), fakeredis.FakeAsyncRedis.from_url("redis://default-version:6390/0")):
+        assert (await client.info("server"))["redis_version"] == "8.0.0"
+        await client.aclose() if hasattr(client, "aclose") else await client.close()

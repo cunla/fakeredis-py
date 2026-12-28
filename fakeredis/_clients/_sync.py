@@ -11,7 +11,7 @@ import redis
 from fakeredis import _msgs as msgs
 from fakeredis._clients._base import FakeBaseConnectionMixin
 from fakeredis._clients._setup import build_client_kwds
-from fakeredis._core import FakeSelector, FakeServer
+from fakeredis._core import DEFAULT_VERSION, FakeSelector, FakeServer
 from fakeredis._helpers import PushMessage
 from fakeredis._socket import FakeSocket
 from fakeredis._typing import RaiseErrorTypes, Self, ServerType, VersionType
@@ -133,7 +133,7 @@ class FakeRedisMixin:
         self,
         *args: Any,
         server: FakeServer | None = None,
-        version: VersionType | str | int = (7,),  # https://github.com/cunla/fakeredis-py/issues/401
+        version: VersionType | str | int = DEFAULT_VERSION,
         server_type: ServerType = "redis",
         lua_modules: set[str] | None = None,
         client_class: type[redis.Redis] = redis.Redis,
@@ -165,7 +165,7 @@ class FakeRedisMixin:
 
     @classmethod
     def from_url(cls, *args: Any, **kwargs: Any) -> Self:
-        kwargs.setdefault("version", "7.4")
+        kwargs.setdefault("version", DEFAULT_VERSION)
         kwargs.setdefault("server_type", "redis")
         connection_pool_class = kwargs.pop("connection_pool_class", redis.ConnectionPool)
         pool = connection_pool_class.from_url(*args, **kwargs)

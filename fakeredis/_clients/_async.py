@@ -11,7 +11,7 @@ import redis.asyncio as redis_async
 from fakeredis import _msgs as msgs
 from fakeredis._clients._base import FakeBaseConnectionMixin
 from fakeredis._clients._setup import build_client_kwds
-from fakeredis._core import FakeServer
+from fakeredis._core import DEFAULT_VERSION, FakeServer
 from fakeredis._helpers import PushMessage
 from fakeredis._socket import AsyncFakeSocket
 from fakeredis._typing import RaiseErrorTypes, Self, ServerType, VersionType
@@ -203,7 +203,7 @@ class FakeAsyncRedisMixin:
         self,
         *args: Any,
         server: FakeServer | None = None,
-        version: VersionType | str | int = (7,),  # https://github.com/cunla/fakeredis-py/issues/401
+        version: VersionType | str | int = DEFAULT_VERSION,
         server_type: ServerType = "redis",
         lua_modules: set[str] | None = None,
         client_class: type[redis_async.Redis] = redis_async.Redis,
@@ -231,7 +231,7 @@ class FakeAsyncRedisMixin:
         self: Self = super().from_url(url, **kwargs)  # type: ignore[misc]
         pool = self.connection_pool  # type: ignore[attr-defined]  # Now override how it creates connections
         pool.connection_class = kwargs.pop("connection_class", FakeAsyncRedisConnection)
-        pool.connection_kwargs.setdefault("version", "7.4")
+        pool.connection_kwargs.setdefault("version", DEFAULT_VERSION)
         pool.connection_kwargs.setdefault("server_type", "redis")
         return self
 
