@@ -8,7 +8,6 @@ from .generic_mixin import GenericCommandsMixin
 from .geo_mixin import GeoCommandsMixin
 from .hash_mixin import HashCommandsMixin
 from .list_mixin import ListCommandsMixin
-from .object_mixin import ObjectCommandsMixin
 from .pubsub_mixin import PubSubCommandsMixin
 from .server_mixin import ServerCommandsMixin
 from .set_mixin import SetCommandsMixin
@@ -37,7 +36,6 @@ __all__ = [
     "GeoCommandsMixin",
     "HashCommandsMixin",
     "ListCommandsMixin",
-    "ObjectCommandsMixin",
     "PubSubCommandsMixin",
     "ScriptingCommandsMixin",
     "ServerCommandsMixin",
