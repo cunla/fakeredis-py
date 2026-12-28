@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from time import sleep, time
+from typing import Any
 
 import pytest
 import redis
@@ -385,6 +386,47 @@ def test_restore_invalid_ttl(r: ClientType):
         r.restore("baz", -1, dump)
 
     assert isinstance(ctx.value, RESPONSE_ERRORS)
+
+
+def test_restore_absttl(r: ClientType):
+    r.set("foo", "bar")
+    dump = r.dump("foo")
+    r.restore("baz", int(time() * 1000) + 100_000, dump, absttl=True)
+    assert r.get("baz") == b"bar"
+    assert 90_000 <= r.pttl("baz") <= 100_000
+    r.restore("baz", 0, dump, replace=True, absttl=True)
+    assert r.ttl("baz") == -1
+
+
+def test_restore_absttl_in_the_past(r: ClientType):
+    r.set("foo", "bar")
+    r.set("baz", "old")
+    r.restore("baz", 1000, r.dump("foo"), replace=True, absttl=True)
+    assert r.exists("baz") == 0
+
+
+@pytest.mark.parametrize("options", [{"idletime": 10}, {"idletime": 0}, {"frequency": 0}, {"frequency": 255}])
+def test_restore_idletime_and_freq(r: ClientType, options: dict[str, int]):
+    r.set("foo", "bar")
+    r.restore("baz", 0, r.dump("foo"), **options)
+    assert r.get("baz") == b"bar"
+
+
+@pytest.mark.unsupported_server_types("dragonfly", "kividb")
+@pytest.mark.parametrize(
+    "options,error",
+    [
+        (("IDLETIME", -1), "Invalid IDLETIME value, must be >= 0"),
+        (("FREQ", 256), "Invalid FREQ value, must be >= 0 and <= 255"),
+        (("FREQ", "x"), "value is not an integer or out of range"),
+        (("FREQ",), "syntax error"),
+        (("IDLETIME", 1, "FREQ", 1), "syntax error"),
+    ],
+)
+def test_restore_invalid_options(r: ClientType, options: tuple[Any, ...], error: str):
+    r.set("foo", "bar")
+    with pytest.raises(RESPONSE_ERRORS, match=error):
+        r.execute_command("RESTORE", "baz", 0, r.dump("foo"), *options)
 
 
 def test_set_then_get(r: ClientType):

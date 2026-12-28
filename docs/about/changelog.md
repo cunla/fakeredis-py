@@ -28,6 +28,10 @@ toc_depth: 2
 - fix(client): respect `socket_timeout` when no reply comes, except in blocking commands
 - fix(client): the data of a client created without `server`, `host` or `path` is freed with the client
 - fix(server): `CLIENT LIST TYPE` works, and rejects invalid types and IDs
+- fix(generic): `RESTORE` only loads the classes that values are made of, and refuses any other pickle
+- fix(cms): `DUMP` of a count-min sketch works on every Python version
+- fix(tdigest): `COPY` and `DUMP` keep the values of a T-Digest
+- fix(generic): `RESTORE` accepts `ABSTTL`, `IDLETIME` and `FREQ` (#695)
 - fix(server): threads that connect to the same address at once get the same server (#697)
 - fix(transactions): `EXEC` with arguments no longer fails with `AttributeError` on Python 3.8 (#693)
 - fix(acl): rules apply in the order they were given, so `+@all -get` refuses `GET` (#691)
