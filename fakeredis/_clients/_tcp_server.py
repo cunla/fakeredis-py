@@ -23,7 +23,7 @@ import redis
 from redis.connection import DefaultParser
 
 from fakeredis._clients._sync import FakeRedisConnection
-from fakeredis._core import FakeServer
+from fakeredis._core import DEFAULT_VERSION, FakeServer
 from fakeredis._typing import RaiseErrorTypes, ServerType, VersionType
 
 LOGGER = logging.getLogger("fakeredis")
@@ -222,7 +222,7 @@ class TcpFakeServer(ThreadingTCPServer):
         server_address: tuple[str | bytes | bytearray, int],
         bind_and_activate: bool = True,
         server_type: ServerType = "redis",
-        server_version: VersionType = (8, 0),
+        server_version: VersionType = DEFAULT_VERSION,
     ):
         self.allow_reuse_address = True
         self.daemon_threads = False

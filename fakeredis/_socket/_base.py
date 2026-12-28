@@ -13,7 +13,7 @@ import redis
 from fakeredis import _msgs as msgs
 from fakeredis._commands import SUPPORTED_COMMANDS, Signature
 from fakeredis._core import CommandItem, FakeServer
-from fakeredis._helpers import QUEUED, NoResponse, PushMessage, SimpleError, SimpleString
+from fakeredis._helpers import QUEUED, NoResponse, PushMessage, SimpleError, SimpleString, decode_command_bytes
 from fakeredis._socket._dragonfly import (
     DRAGONFLY_NO_SCRIPT_COMMANDS,
     DRAGONFLY_NO_TRANSACTION_COMMANDS,
@@ -29,6 +29,18 @@ _file_no_counter = itertools.count(8)
 
 # Exact types (not subclasses) of reply elements that `_decode_result` has nothing to do for.
 _PLAIN_RESULT_TYPES = frozenset((bytes, int, float, type(None)))
+
+_UNKNOWN_SUBCOMMAND_MSG = "ERR unknown subcommand '{}'. Try {} HELP."
+# Redis 6 and Dragonfly do not tell an unknown subcommand from a wrong number of arguments.
+_UNKNOWN_SUBCOMMAND_MSG6 = "ERR Unknown subcommand or wrong number of arguments for '{}'. Try {} HELP."
+# The container commands that name an unknown subcommand in their error. Those left out answer in some other way.
+_REDIS_CONTAINERS = frozenset(("acl", "client", "command", "config", "pubsub", "script", "xgroup", "xinfo"))
+_CONTAINERS_NAMING_SUBCOMMAND: dict[ServerType, frozenset[str]] = {
+    "redis": _REDIS_CONTAINERS,
+    "valkey": _REDIS_CONTAINERS,
+    "dragonfly": frozenset(("client", "config", "function", "pubsub", "script", "xinfo")),
+    "kividb": frozenset(("acl", "client", "command", "config")),
+}
 
 
 def _get_next_file_no() -> int:
@@ -186,6 +198,22 @@ class BaseFakeSocket(NotificationsMixin):
             msg += f"'{args}' "
         return SimpleError(msg)
 
+    def _unknown_subcommand(self, fields: list[bytes]) -> SimpleError | None:
+        """The error for a subcommand that its container command does not have, or None if `fields` is not that."""
+        if len(fields) < 2:
+            return None
+        container = decode_command_bytes(fields[0])
+        is_function = container == "function" and self.server_type in ("redis", "valkey") and self.version >= (7,)
+        if container not in _CONTAINERS_NAMING_SUBCOMMAND[self.server_type] and not is_function:
+            return None
+        # redis remaps \r or \n in an error to ' ' to make it legal protocol
+        subcommand = fields[1].decode(errors="replace").replace("\r", " ").replace("\n", " ")
+        if self.server_type == "dragonfly":
+            subcommand = subcommand.upper()
+        names_only_unknown = self.server_type == "kividb" or (self.server_type != "dragonfly" and self.version >= (7,))
+        msg = _UNKNOWN_SUBCOMMAND_MSG if names_only_unknown else _UNKNOWN_SUBCOMMAND_MSG6
+        return SimpleError(msg.format(subcommand[:128], container.upper()))
+
     def _extract_line(self, buf: bytes) -> tuple[bytes, bytes]:
         pos = buf.find(b"\n") + 1
         if pos <= 0:
@@ -237,9 +265,9 @@ class BaseFakeSocket(NotificationsMixin):
         try:
             try:
                 func, sig = self._name_to_func(cmd)
-            except SimpleError:
+            except SimpleError as exc:
                 unknown_command = True
-                raise
+                raise self._unknown_subcommand(fields) or exc from None
             # ACL check
             self._server.acl.validate_command(self._client_info.user, self._client_info, fields)
             with self._server.lock:
