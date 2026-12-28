@@ -23,7 +23,7 @@ from fakeredis._core import CommandItem, Database, delete_keys
 from fakeredis._helpers import SimpleString
 from fakeredis._typing import JsonType, ServerType
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
-from fakeredis.model import ZSet
+from fakeredis.model import JSONDocument, ZSet
 
 JSON_NEW_OBJECT_NOT_AT_ROOT_MSG = "ERR new objects must be created at the root"
 
@@ -41,6 +41,21 @@ def _new_object_not_at_root(server_type: ServerType) -> helpers.SimpleError:
     if server_type == "dragonfly":
         return _key_not_found(server_type)
     return helpers.SimpleError(JSON_NEW_OBJECT_NOT_AT_ROOT_MSG)
+
+
+def _get_document(key: CommandItem, server_type: ServerType) -> JSONDocument | None:
+    """The document stored at `key`, or None if the key does not exist."""
+    if key.value is None or isinstance(key.value, JSONDocument):
+        return key.value
+    names_json = server_type in ("redis", "valkey")
+    raise helpers.SimpleError(msgs.JSON_WRONG_REDIS_TYPE if names_json else msgs.WRONGTYPE_MSG)
+
+
+def _get_existing_document(key: CommandItem, server_type: ServerType) -> JSONDocument:
+    document = _get_document(key, server_type)
+    if document is None:
+        raise _key_not_found(server_type)
+    return document
 
 
 # Marks a JSON.ARRPOP match that is not an array, which servers report differently from an empty array.
@@ -119,9 +134,9 @@ class JSONObject:
             raise helpers.SimpleError(cls.DECODE_ERROR)
 
     @classmethod
-    def encode(cls, value: Any) -> bytes | None:
+    def encode(cls, value: Any) -> bytes:
         """Serialize the supplied Python object into a valid, JSON-formatted byte-encoded string."""
-        return json.dumps(value, default=str).encode() if value is not None else None
+        return json.dumps(value).encode()
 
 
 _INT64_MIN, _INT64_MAX = -(1 << 63), (1 << 63) - 1
@@ -278,14 +293,13 @@ def _json_write_iterate(
     """Implement json.* write commands.
     Iterate over values with path_str in key and running method to get new value for path item.
     """
-    if key.value is None:
-        raise _key_not_found(server_type)
+    document = _get_existing_document(key, server_type)
     path = _parse_jsonpath(path_str, server_type)
-    found_matches = path.find(key.value)
+    found_matches = path.find(document.value)
     if len(found_matches) == 0:
         raise helpers.SimpleError(msgs.JSON_PATH_NOT_FOUND_OR_NOT_STRING.format(path_str))
 
-    curr_value = copy.deepcopy(key.value)
+    curr_value = copy.deepcopy(document.value)
     res: list[JsonType] = []
     for item in found_matches:
         new_value, res_val, update = method(item.value)
@@ -293,7 +307,7 @@ def _json_write_iterate(
             curr_value = item.full_path.update(curr_value, new_value)
         res.append(res_val)
 
-    key.update(curr_value)
+    key.update(JSONDocument(curr_value))
 
     if len(path_str) > 1 and path_str[0] == ord(b"."):
         if allow_result_none:
@@ -313,14 +327,15 @@ def _json_read_iterate(
     server_type: ServerType = "redis",
 ) -> list[Any | None] | Any | None:
     path_str = args[0] if len(args) > 0 else "$"
-    if key.value is None:
+    document = _get_document(key, server_type)
+    if document is None:
         if path_str[0] == ord(b"$"):
             raise _key_not_found(server_type)
         else:
             return None
 
     path = _parse_jsonpath(path_str, server_type)
-    found_matches = path.find(key.value)
+    found_matches = path.find(document.value)
     if error_on_zero_matches and len(found_matches) == 0 and path_str[0] != ord(b"$"):
         raise helpers.SimpleError(msgs.JSON_PATH_NOT_FOUND_OR_NOT_STRING.format(path_str))
     res = [method(item.value) for item in found_matches]
@@ -399,30 +414,28 @@ class JSONCommandsMixin(CommandsMixinBase):
 
     def _get_single(
         self,
-        key: CommandItem,
+        document: JSONDocument,
         path_str: str | bytes,
         always_return_list: bool = False,
-        empty_list_as_none: bool = False,
     ) -> Any:
         path: JSONPath = _parse_jsonpath(path_str, self.server_type)
-        path_value = path.find(key.value)
+        path_value = path.find(document.value)
         val = [i.value for i in path_value]
-        if empty_list_as_none and len(val) == 0:
-            return None
-        elif len(val) == 1 and not always_return_list:
+        if len(val) == 1 and not always_return_list:
             return val[0]
         return val
 
-    @command(name=["JSON.DEL", "JSON.FORGET"], fixed=(Key(),), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
-    def json_del(self, key: CommandItem, path_str: bytes) -> int:
-        if key.value is None:
+    @command(name=["JSON.DEL", "JSON.FORGET"], fixed=(Key(),), repeat=(bytes,))
+    def json_del(self, key: CommandItem, path_str: bytes = b"$") -> int:
+        document = _get_document(key, self.server_type)
+        if document is None:
             return 0
 
         path = _parse_jsonpath(path_str, self.server_type)
         if _path_is_root(path):
             delete_keys(key)
             return 1
-        curr_value = copy.deepcopy(key.value)
+        curr_value = copy.deepcopy(document.value)
 
         # Resolve every match against the original document before deleting anything: re-running the path after a
         # deletion would match the array elements that shifted into the deleted positions.
@@ -456,33 +469,37 @@ class JSONCommandsMixin(CommandsMixinBase):
             for slot in sorted(slots, reverse=True):
                 del container[slot]
 
-        key.update(curr_value)
+        key.update(JSONDocument(curr_value))
         return sum(len(slots) for _, slots in to_delete.values())
 
     def _json_set(self, key: CommandItem, path_str: bytes, value: JsonType, *args: Any) -> SimpleString | None:
         path = _parse_jsonpath(path_str, self.server_type)
-        if key.value is not None and (type(key.value) is not dict) and not _path_is_root(path):
+        is_root = _path_is_root(path)
+        if self.server_type == "dragonfly" and is_root and not isinstance(key.value, JSONDocument):
+            document = None  # Dragonfly replaces a key of another type
+        else:
+            document = _get_document(key, self.server_type)
+        if document is not None and not isinstance(document.value, dict) and not is_root:
             raise helpers.SimpleError(msgs.JSON_WRONG_REDIS_TYPE)
-        old_value_list = path.find(key.value)
         (nx, xx), _ = extract_args(args, ("nx", "xx"))
         if xx and nx:
             raise helpers.SimpleError(msgs.SYNTAX_ERROR_MSG)
-        if key.value is None and not _path_is_root(path):
+        if document is None and not is_root:
             if xx and self.server_type not in ("dragonfly", "kividb"):
                 return None
             raise _new_object_not_at_root(self.server_type)
-        old_value = old_value_list[0].value if len(old_value_list) > 0 else None
-        if (nx and old_value is not None) or (xx and old_value is None):
+        path_exists = document is not None and len(path.find(document.value)) > 0
+        if (nx and path_exists) or (xx and not path_exists):
             return None
-        new_value = path.update_or_create(key.value, value)
-        key.update(new_value)
+        new_value = path.update_or_create(None if document is None else document.value, value)
+        key.update(JSONDocument(new_value))
         return helpers.OK
 
     @command(
         name="JSON.SET",
         fixed=(Key(), bytes, bytes),
         repeat=(bytes,),
-        flags=msgs.FLAG_LEAVE_EMPTY_VAL + msgs.FLAG_DO_NOT_CREATE,
+        flags=msgs.FLAG_DO_NOT_CREATE,
     )
     def json_set(self, key: CommandItem, path_str: bytes, value_bytes: bytes, *args: bytes) -> SimpleString | None:
         """Set the JSON value at key `name` under the `path` to `obj`.
@@ -512,16 +529,17 @@ class JSONCommandsMixin(CommandsMixinBase):
             value = _apply_fpha(value, fpha, value_bytes)
         return self._json_set(key, path_str, value, *left_args)
 
-    @command(name="JSON.GET", fixed=(Key(),), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.GET", fixed=(Key(),), repeat=(bytes,))
     def json_get(self, key: CommandItem, *args: bytes) -> bytes | None:
-        if key.value is None:
+        document = _get_document(key, self.server_type)
+        if document is None:
             return None
         # Without a path, Redis reads the root, as if given the legacy path "."
         paths = [arg for arg in args if not helpers.casematch(b"noescape", arg)] or [b"."]
         no_wrapping_array = len(paths) == 1 and paths[0][0] == ord(b".")
 
         formatted_paths: list[str] = [_format_path(path) for path in paths]
-        path_values = [self._get_single(key, path, len(formatted_paths) > 1) for path in formatted_paths]
+        path_values = [self._get_single(document, path, len(formatted_paths) > 1) for path in formatted_paths]
 
         # Emulate the behavior of `redis-py`:
         #   - if only one path was supplied => return a single value
@@ -532,25 +550,28 @@ class JSONCommandsMixin(CommandsMixinBase):
             return JSONObject.encode(path_values)
         return JSONObject.encode(dict(zip(formatted_paths, path_values)))
 
-    @command(name="JSON.MGET", fixed=(bytes,), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.MGET", fixed=(bytes,), repeat=(bytes,))
     def json_mget(self, *args: bytes) -> list[bytes | None]:
         if len(args) < 2:
             raise helpers.SimpleError(msgs.WRONG_ARGS_MSG6.format("json.mget"))
         path_str = args[-1]
-        keys = [CommandItem(key, self._db, item=self._db.get(key), default=[]) for key in args[:-1]]
+        items = [self._db.get(key) for key in args[:-1]]
+        # A key of another type is reported like a missing one
+        return [
+            JSONObject.encode(self._get_single(item.value, path_str))
+            if item is not None and isinstance(item.value, JSONDocument)
+            else None
+            for item in items
+        ]
 
-        result = [JSONObject.encode(self._get_single(key, path_str, empty_list_as_none=True)) for key in keys]
-        return result
-
-    @command(name="JSON.TOGGLE", fixed=(Key(),), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.TOGGLE", fixed=(Key(),), repeat=(bytes,))
     def json_toggle(self, key: CommandItem, *args: bytes) -> list[Any] | bytes | bool | None:
-        if key.value is None:
-            raise _key_not_found(self.server_type)
+        document = _get_existing_document(key, self.server_type)
         path_str = args[0] if len(args) > 0 else b"$"
         path = _parse_jsonpath(path_str, self.server_type)
-        found_matches = path.find(key.value)
+        found_matches = path.find(document.value)
 
-        curr_value = copy.deepcopy(key.value)
+        curr_value = copy.deepcopy(document.value)
         res: list[bool | None] = []
         for item in found_matches:
             if type(item.value) is bool:
@@ -560,7 +581,7 @@ class JSONCommandsMixin(CommandsMixinBase):
                 res.append(None)
         if all(x is None for x in res):
             raise _key_not_found(self.server_type)
-        key.update(curr_value)
+        key.update(JSONDocument(curr_value))
 
         if self.server_type == "dragonfly":
             # Dragonfly answers a legacy path with the JSON text of the new value and a JSONPath with 0/1, where
@@ -575,14 +596,13 @@ class JSONCommandsMixin(CommandsMixinBase):
 
         return res
 
-    @command(name="JSON.CLEAR", fixed=(Key(),), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.CLEAR", fixed=(Key(),), repeat=(bytes,))
     def json_clear(self, key: CommandItem, *args: bytes) -> int:
-        if key.value is None:
-            raise _key_not_found(self.server_type)
+        document = _get_existing_document(key, self.server_type)
         path_str: bytes = args[0] if len(args) > 0 else b"$"
         path = _parse_jsonpath(path_str, self.server_type)
-        found_matches = path.find(key.value)
-        curr_value = copy.deepcopy(key.value)
+        found_matches = path.find(document.value)
+        curr_value = copy.deepcopy(document.value)
         res = 0
         for item in found_matches:
             new_val = self.TYPES_EMPTY_VAL_DICT.get(type(item.value), None)
@@ -590,10 +610,10 @@ class JSONCommandsMixin(CommandsMixinBase):
                 curr_value = item.full_path.update(curr_value, new_val)
                 res += 1
 
-        key.update(curr_value)
+        key.update(JSONDocument(curr_value))
         return res
 
-    @command(name="JSON.STRAPPEND", fixed=(Key(), bytes), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.STRAPPEND", fixed=(Key(), bytes), repeat=(bytes,))
     def json_strappend(
         self, key: CommandItem, path_str: bytes, *args: bytes
     ) -> list[JsonType | None] | JsonType | None:
@@ -610,7 +630,7 @@ class JSONCommandsMixin(CommandsMixinBase):
 
         return self._write_iterate(strappend, key, path_str)
 
-    @command(name="JSON.ARRAPPEND", fixed=(Key(), bytes), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.ARRAPPEND", fixed=(Key(), bytes), repeat=(bytes,))
     def json_arrappend(
         self, key: CommandItem, path_str: bytes, *args: bytes
     ) -> list[JsonType | None] | JsonType | None:
@@ -628,7 +648,7 @@ class JSONCommandsMixin(CommandsMixinBase):
 
         return self._write_iterate(arrappend, key, path_str)
 
-    @command(name="JSON.ARRINSERT", fixed=(Key(), bytes, Int), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.ARRINSERT", fixed=(Key(), bytes, Int), repeat=(bytes,))
     def json_arrinsert(
         self, key: CommandItem, path_str: bytes, index: int, *args: bytes
     ) -> list[JsonType | None] | JsonType | None:
@@ -646,7 +666,7 @@ class JSONCommandsMixin(CommandsMixinBase):
 
         return self._write_iterate(arrinsert, key, path_str)
 
-    @command(name="JSON.ARRPOP", fixed=(Key(),), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.ARRPOP", fixed=(Key(),), repeat=(bytes,))
     def json_arrpop(self, key: CommandItem, *args: bytes) -> JsonType:
         path_str: bytes | str = args[0] if len(args) > 0 else "$"
         index = Int.decode(args[1]) if len(args) > 1 else -1
@@ -670,7 +690,7 @@ class JSONCommandsMixin(CommandsMixinBase):
         # An omitted path is a legacy path here, whatever the `$` default says.
         return self._legacy_path_reply(res, _path_is_legacy(args[0] if len(args) > 0 else None))
 
-    @command(name="JSON.ARRTRIM", fixed=(Key(),), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.ARRTRIM", fixed=(Key(),), repeat=(bytes,))
     def json_arrtrim(self, key: CommandItem, *args: bytes) -> JsonType:
         path_str: bytes = args[0] if len(args) > 0 else b"$"
         start = Int.decode(args[1]) if len(args) > 1 else 0
@@ -693,7 +713,7 @@ class JSONCommandsMixin(CommandsMixinBase):
         name="JSON.NUMINCRBY",
         fixed=(Key(), bytes, Float),
         repeat=(bytes,),
-        flags=msgs.FLAG_LEAVE_EMPTY_VAL + msgs.FLAG_SKIP_CONVERT_TO_RESP2,
+        flags=msgs.FLAG_SKIP_CONVERT_TO_RESP2,
     )
     def json_numincrby(
         self, key: CommandItem, path_str: bytes, inc_by: float, *_: bytes
@@ -711,7 +731,7 @@ class JSONCommandsMixin(CommandsMixinBase):
         name="JSON.NUMMULTBY",
         fixed=(Key(), bytes, Float),
         repeat=(bytes,),
-        flags=msgs.FLAG_LEAVE_EMPTY_VAL + msgs.FLAG_SKIP_CONVERT_TO_RESP2,
+        flags=msgs.FLAG_SKIP_CONVERT_TO_RESP2,
     )
     def json_nummultby(self, key: CommandItem, path_str: bytes, mult_by: float, *_: bytes) -> JsonType:
         def nummultby(val: JsonType | None) -> tuple[JsonType | None, float | None, bool]:
@@ -727,18 +747,16 @@ class JSONCommandsMixin(CommandsMixinBase):
         name="JSON.NUMPOWBY",
         fixed=(Key(), bytes, bytes),
         repeat=(bytes,),
-        flags=msgs.FLAG_LEAVE_EMPTY_VAL,
         server_types=("redis",),
     )
     def json_numpowby(self, key: CommandItem, path_str: bytes, encoded_exponent: bytes, *args: bytes) -> Any:
         if len(args) > 0 and self.version >= (8, 6):  # earlier versions ignore trailing arguments
             raise helpers.SimpleError(msgs.WRONG_ARGS_MSG6.format("json.numpowby"))
         exponent = _decode_json_number(encoded_exponent)
-        if key.value is None:
-            raise _key_not_found(self.server_type)
-        found_matches = _parse_jsonpath(path_str, self.server_type).find(key.value)
+        document = _get_existing_document(key, self.server_type)
+        found_matches = _parse_jsonpath(path_str, self.server_type).find(document.value)
 
-        curr_value = copy.deepcopy(key.value)
+        curr_value = copy.deepcopy(document.value)
         res: list[int | float | None] = []
         for item in found_matches:
             if type(item.value) not in {int, float}:
@@ -747,11 +765,11 @@ class JSONCommandsMixin(CommandsMixinBase):
             try:
                 new_value = self._json_pow(item.value, exponent)
             except helpers.SimpleError:
-                key.update(curr_value)  # the matches before the failing one stay written
+                key.update(JSONDocument(curr_value))  # the matches before the failing one stay written
                 raise
             curr_value = item.full_path.update(curr_value, new_value)
             res.append(new_value)
-        key.update(curr_value)
+        key.update(JSONDocument(curr_value))
 
         if self._client_info.protocol_version == 3:
             return res  # every match, for a legacy path too
@@ -786,7 +804,7 @@ class JSONCommandsMixin(CommandsMixinBase):
             raise helpers.SimpleError(msgs.JSON_RESULT_NOT_A_NUMBER_MSG)
 
     # Read operations
-    @command(name="JSON.ARRINDEX", fixed=(Key(), bytes, bytes), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.ARRINDEX", fixed=(Key(), bytes, bytes), repeat=(bytes,))
     def json_arrindex(self, key: CommandItem, path_str: bytes, encoded_value: bytes, *args: bytes) -> JsonType:
         start_arg = Int.decode(args[0]) if len(args) > 0 else 0
         stop_arg = Int.decode(args[1]) if len(args) > 1 else 0
@@ -838,7 +856,7 @@ class JSONCommandsMixin(CommandsMixinBase):
             return JSONObject.encode(res)
         return res
 
-    @command(name="JSON.TYPE", fixed=(Key(),), repeat=(bytes,), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.TYPE", fixed=(Key(),), repeat=(bytes,))
     def json_type(self, key: CommandItem, *args: bytes) -> list[bytes | None] | bytes | None:
         res = _json_read_iterate(
             lambda val: self.TYPE_NAMES.get(type(val), None), key, *args, server_type=self.server_type
@@ -856,13 +874,15 @@ class JSONCommandsMixin(CommandsMixinBase):
     def json_objkeys(self, key: CommandItem, *args: bytes) -> list[bytes | None] | bytes | None:
         return self._read_iterate(lambda val: [i.encode() for i in val] if type(val) is dict else None, key, *args)
 
-    @command(name="JSON.MSET", fixed=(), repeat=(Key(), bytes, JSONObject), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
+    @command(name="JSON.MSET", fixed=(), repeat=(Key(), bytes, JSONObject))
     def json_mset(self, *args: Any) -> SimpleString:
         if len(args) < 3 or len(args) % 3 != 0:
             raise helpers.SimpleError(msgs.WRONG_ARGS_MSG6.format("json.mset"))
         new_keys: set[bytes] = set()
         for i in range(0, len(args), 3):
             key, path_str = args[i], args[i + 1]
+            if self.server_type != "dragonfly":
+                _get_document(key, self.server_type)  # refuse a key of another type before anything is written
             if key.value is None and key.key not in new_keys:
                 if not _path_is_root(_parse_jsonpath(path_str, self.server_type)):
                     # Refused before anything is written: JSON.MSET is atomic
@@ -873,15 +893,17 @@ class JSONCommandsMixin(CommandsMixinBase):
             self._json_set(key, path_str, value)
         return helpers.OK
 
-    @command(name="JSON.MERGE", fixed=(Key(), bytes, JSONObject), repeat=(), flags=msgs.FLAG_LEAVE_EMPTY_VAL)
-    def json_merge(self, key: CommandItem, path_str: bytes, value: JsonType) -> SimpleString:
+    @command(name="JSON.MERGE", fixed=(Key(), bytes, JSONObject), repeat=())
+    def json_merge(self, key: CommandItem, path_str: bytes, value: JsonType) -> SimpleString | None:
         path: JSONPath = _parse_jsonpath(path_str, self.server_type)
-        if key.value is not None and (type(key.value) is not dict) and not _path_is_root(path):
+        document = _get_document(key, self.server_type)
+        if document is None:
+            return self._json_set(key, path_str, value)
+        if not isinstance(document.value, dict) and not _path_is_root(path):
             raise helpers.SimpleError(msgs.JSON_WRONG_REDIS_TYPE)
-        matching = path.find(key.value)
+        matching = path.find(document.value)
         for item in matching:
-            prev_value = item.value if item is not None else {}
-            _dict_deep_merge(value, prev_value)
+            _dict_deep_merge(value, item.value)
         if len(matching) > 0:
             key.updated()
         return helpers.OK

@@ -36,6 +36,8 @@ toc_depth: 2
 - fix(scripting): `cjson.encode({})` is `{}`, and reading a nonexistent global is an error
 - fix(json): `JSON.ARRINDEX` handles the last element, and negative and out-of-range bounds
 - fix(json): `JSON.SET` and `JSON.MSET` refuse to create a key at a path other than the root
+- fix(json): empty and falsy documents are keys like any other, and `TYPE` of a document is `ReJSON-RL` (#688)
+- fix(json): JSON commands refuse keys of other types, and other commands refuse JSON documents (#688)
 - fix(array): `AR*` commands validate indexes, ranges, limits and options as Redis does, also on a missing key
 - fix(array): correct results from `AROP`, `ARRING`, `ARLASTITEMS`, `ARGREP` and `ARINFO` in edge cases
 - fix(topk): match Redis on repeated and colliding items, and leave Python's global `random` generator alone

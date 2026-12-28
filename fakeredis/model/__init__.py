@@ -13,6 +13,7 @@ from ._command_info import (
 from ._expiring_members_set import ExpiringMembersSet
 from ._hash import Hash
 from ._hyperloglog import HyperLogLog
+from ._json import JSONDocument
 from ._stream import StreamEntryKey, StreamGroup, StreamRangeTest, XStream
 from ._tdigest import TDigest
 from ._timeseries_model import AGGREGATORS, TimeSeries, TimeSeriesRule
@@ -32,6 +33,7 @@ __all__ = [
     "Hash",
     "HeavyKeeper",
     "HyperLogLog",
+    "JSONDocument",
     "StreamEntryKey",
     "StreamGroup",
     "StreamRangeTest",
