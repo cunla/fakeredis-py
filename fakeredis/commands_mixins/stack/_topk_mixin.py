@@ -41,8 +41,7 @@ class TopkCommandsMixin:
             raise SimpleError("TopK: key does not exist")
         if not isinstance(key.value, HeavyKeeper):
             raise SimpleError("TOPK: key is not a HeavyKeeper")
-        topk = {item[1] for item in key.value.list()}
-        res: list[int] = [1 if _item in topk else 0 for _item in args]
+        res: list[int] = [int(key.value.contains(_item)) for _item in args]
         return res
 
     @command(name="TOPK.INCRBY", fixed=(Key(), bytes, Int), repeat=(bytes, Int), flags=msgs.FLAG_DO_NOT_CREATE)
