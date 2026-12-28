@@ -12,10 +12,9 @@ toc_depth: 2
 
 ### 🚀 Features
 
-- feat(generic): implement `OBJECT ENCODING`, `TOUCH` and `WAIT`. `WAIT` answers 0 at once, since there are never any replicas; the encoding is
-  worked out from the value as it is now
-- feat(server): implement `CONFIG GET` and `MEMORY USAGE`. `CONFIG GET` reports the defaults of the server type and version, and what
-  `CONFIG SET` changed; the memory usage is an estimate
+- feat(generic): implement `TOUCH` and `WAIT`. `WAIT` answers 0 at once, since there are never any replicas
+- feat(server): implement `CONFIG GET`. `CONFIG GET` reports the defaults of the server type and version, and what
+  `CONFIG SET` changed
 - feat(bitmap): implement `BITFIELD_RO`
 - feat(scripting): implement `EVAL_RO` and `EVALSHA_RO`
 - feat(scripting): Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
