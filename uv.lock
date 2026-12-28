@@ -806,7 +806,7 @@ wheels = [
 
 [[package]]
 name = "fakeredis"
-version = "2.42.0"
+version = "2.42.1"
 source = { editable = "." }
 default-groups = ["dev", "scripts", "test"]
 dependencies = [
