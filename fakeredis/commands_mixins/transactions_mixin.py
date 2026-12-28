@@ -9,6 +9,19 @@ from fakeredis._helpers import OK, SimpleError, SimpleString, casematch
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 
 
+def _exec_conditions_error(conditions: tuple[bytes, ...]) -> str:
+    """The error for the IFEQ/IFNE/NX/XX conditions Valkey 9.2 added to EXEC, which fakeredis does not evaluate."""
+    i = 0
+    while i < len(conditions):
+        takes_value = casematch(conditions[i], b"ifeq") or casematch(conditions[i], b"ifne")
+        is_condition = takes_value or casematch(conditions[i], b"nx") or casematch(conditions[i], b"xx")
+        arity = 2 if takes_value else 1
+        if not is_condition or i + arity >= len(conditions):
+            return msgs.EXEC_INVALID_CONDITION_MSG
+        i += arity + 1
+    return msgs.EXEC_CONDITIONS_UNSUPPORTED_MSG
+
+
 class TransactionsCommandsMixin(CommandsMixinBase):
     _run_command: Callable  # type: ignore
 
@@ -95,17 +108,7 @@ class TransactionsCommandsMixin(CommandsMixinBase):
             self._clear_watches()
             raise SimpleError(msgs.DRAGONFLY_EXECABORT_MSG if self.server_type == "dragonfly" else msgs.EXECABORT_MSG)
         if conditions:
-            """The error for the IFEQ/IFNE/NX/XX conditions Valkey 9.2 added to EXEC, which fakeredis does not evaluate."""
-            i = 0
-            err_msg = msgs.EXEC_CONDITIONS_UNSUPPORTED_MSG
-            while i < len(conditions):
-                arity = 2 if casematch(conditions[i], b"ifeq") or casematch(conditions[i], b"ifne") else 1
-                if not (
-                    arity == 2 or casematch(conditions[i], b"nx") or casematch(conditions[i], b"xx")
-                ) or i + arity >= len(conditions):
-                    err_msg = msgs.EXEC_INVALID_CONDITION_MSG
-                i += arity + 1
-            raise self._exec_abort(err_msg)
+            raise self._exec_abort(_exec_conditions_error(conditions))
         transaction = self._transaction or []
         self._forget_transaction()
         watch_notified = self._watch_notified

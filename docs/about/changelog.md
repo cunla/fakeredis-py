@@ -43,6 +43,10 @@ toc_depth: 2
 - fix(server): an unknown subcommand, such as `CLIENT NOPE`, is reported with Redis' error
 - perf: faster `ZPOPMIN`, `ZPOPMAX`, `ARLEN`, `ARSCAN`, `ARGREP`, `AROP` and `ARDELRANGE` on large keys
 
+### 🧰 Maintenance
+
+- refactor(transactions): move the check of `EXEC` conditions to a helper
+
 ## v2.42.0 - 2026-12-21
 
 ### 🚀 Features
