@@ -961,14 +961,19 @@ def test_eval_ro(r: ClientType):
     r.set("foo", "bar")
     script = "return redis.call('GET', KEYS[1])"
     assert raw_command(r, "EVAL_RO", script, 1, "foo") == b"bar"
+    assert raw_command(r, "EVALSHA_RO", hashlib.sha1(script.encode()).hexdigest(), 1, "foo") == b"bar"
+    with pytest.raises(RESPONSE_ERRORS, match="No matching script"):
+        raw_command(r, "EVALSHA_RO", "0" * 40, 0)
 
 
 @pytest.mark.supported_server_versions(min_redis_ver="7")
 def test_eval_ro_refuses_writes(r: ClientType):
     r.set("foo", "bar")
     script = "return redis.call('SET', KEYS[1], 'x')"
-    with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
-        raw_command(r, "EVAL_RO", script, 1, "foo")
+    sha1 = r.script_load(script)
+    for command in (("EVAL_RO", script), ("EVALSHA_RO", sha1)):
+        with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
+            raw_command(r, *command, 1, "foo")
     with pytest.raises(RESPONSE_ERRORS, match="Write commands are not allowed from read-only scripts"):
         raw_command(r, "EVAL_RO", "return redis.pcall('DEL', KEYS[1])", 1, "foo")
     assert r.get("foo") == b"bar"

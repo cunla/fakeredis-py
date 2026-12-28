@@ -126,7 +126,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
     _run_command: Callable[[Callable[..., Any], Signature, list[Any], bool], Any]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
-        self._script_read_only = False  # Whether an EVAL_RO is running
+        self._script_read_only = False  # Whether an EVAL_RO or EVALSHA_RO is running
         self.load_lua_modules: set[str] = kwargs.pop("lua_modules", None) or set()
         super().__init__(*args, **kwargs)
 
@@ -495,6 +495,15 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         finally:
             self._script_read_only = False
 
+    @command(name="EVALSHA_RO", fixed=(bytes, Int), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
+    def evalsha_ro(self, sha1: bytes, numkeys: int, *keys_and_args: bytes) -> Any:
+        self._require_version_7("evalsha_ro")
+        self._script_read_only = True
+        try:
+            return self.evalsha(sha1, numkeys, *keys_and_args)
+        finally:
+            self._script_read_only = False
+
     @command(name="SCRIPT LOAD", fixed=(bytes,), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
     def script_load(self, *args: bytes) -> bytes:
         if len(args) != 1:
@@ -569,7 +578,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         return engine
 
     def _require_version_7(self, command_name: str) -> None:
-        """Functions and EVAL_RO arrived in Redis 7."""
+        """Functions and the read-only variants of EVAL arrived in Redis 7."""
         if self.version < (7,):
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format(command_name))
 

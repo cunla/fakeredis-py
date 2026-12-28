@@ -16,7 +16,7 @@ toc_depth: 2
 - feat(server): implement `CONFIG GET`. `CONFIG GET` reports the defaults of the server type and version, and what
   `CONFIG SET` changed
 - feat(bitmap): implement `BITFIELD_RO`
-- feat(scripting): implement `EVAL_RO`
+- feat(scripting): implement `EVAL_RO` and `EVALSHA_RO`
 - feat(scripting): Lua scripts and functions can use the `bit` library, and scripts `redis.sha1hex`
 
 ### 🐛 Bug Fixes
