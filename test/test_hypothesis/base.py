@@ -133,8 +133,9 @@ dbnums = st.integers(min_value=0, max_value=3) | st.integers(min_value=-1000, ma
 patterns = st.text(alphabet=st.sampled_from("[]^$*.?-azAZ\\\r\n\t")) | st.binary().filter(lambda x: b"\0" not in x)
 string_tests = st.sampled_from([b"+", b"-"]) | st.builds(operator.add, st.sampled_from([b"(", b"["]), fields)
 # Redis has integer overflow bugs in time computations, which is why we set a maximum.
-expires_seconds = st.integers(min_value=5, max_value=1_000)
-expires_ms = st.integers(min_value=5_000, max_value=50_000)
+# The minimum keeps keys from expiring during an example: comparing huge values can take many seconds.
+expires_seconds = st.integers(min_value=100, max_value=1_000)
+expires_ms = st.integers(min_value=100_000, max_value=1_000_000)
 
 
 class WrappedException:

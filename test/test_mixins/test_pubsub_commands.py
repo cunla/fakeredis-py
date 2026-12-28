@@ -494,7 +494,11 @@ def test_pubsub_shardnumsub(r: ClientType):
     assert wait_for_message(p3)["type"] == "ssubscribe"
 
     channels = [(b"foo", 1), (b"bar", 2), (b"baz", 3)]
-    assert r.pubsub_shardnumsub("foo", "bar", "baz", target_nodes="all") == channels
+    try:
+        assert r.pubsub_shardnumsub("foo", "bar", "baz", target_nodes="all") == channels
+    finally:
+        for p in (p1, p2, p3):  # or the next test may still count them
+            p.close()
 
 
 @pytest.mark.unsupported_server_types("dragonfly")  # PUBSUB SHARD* needs cluster mode
