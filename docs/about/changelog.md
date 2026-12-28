@@ -28,6 +28,7 @@ toc_depth: 2
 - fix(client): respect `socket_timeout` when no reply comes, except in blocking commands
 - fix(client): the data of a client created without `server`, `host` or `path` is freed with the client
 - fix(server): `CLIENT LIST TYPE` works, and rejects invalid types and IDs
+- fix(transactions): `EXEC` with arguments no longer fails with `AttributeError` on Python 3.8 (#693)
 - fix(acl): rules apply in the order they were given, so `+@all -get` refuses `GET` (#691)
 - fix(acl): tell subcommands apart, and check all the keys and channels of a command (#692)
 - fix(acl): `ACL DELUSER` takes several users, and returns how many it deleted (#694)

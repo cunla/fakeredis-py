@@ -24,6 +24,8 @@ jobs:
           uv build
           pip install dist/fakeredis-*.tar.gz
           python -c "import fakeredis"
+      - name: Smoke test on the oldest supported Python
+        run: uv run --no-project --python 3.8 --with . python scripts/smoke_test.py
 
   test-tcp-server:
     name: "TCP server test"

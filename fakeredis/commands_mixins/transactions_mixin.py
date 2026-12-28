@@ -88,7 +88,8 @@ class TransactionsCommandsMixin(CommandsMixinBase):
         """Discard the transaction and watches, and give the EXECABORT error EXEC answers with for `error`."""
         self._forget_transaction()
         self._clear_watches()
-        return SimpleError(msgs.EXECABORT_BECAUSE_MSG.format(error.removeprefix("ERR ")))
+        error = error[4:] if error.startswith("ERR ") else error  # str.removeprefix came with Python 3.9
+        return SimpleError(msgs.EXECABORT_BECAUSE_MSG.format(error))
 
     @command(name="exec", fixed=(), repeat=(bytes,), flags=[msgs.FLAG_NO_SCRIPT, msgs.FLAG_TRANSACTION])
     def exec_(self, *conditions: bytes) -> Any:
