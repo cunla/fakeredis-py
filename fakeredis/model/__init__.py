@@ -11,6 +11,7 @@ from ._command_info import (
     is_write_command,
 )
 from ._expiring_members_set import ExpiringMembersSet
+from ._general import SimpleError, current_time
 from ._hash import Hash
 from ._hyperloglog import HyperLogLog
 from ._stream import StreamEntryKey, StreamGroup, StreamRangeTest, XStream
@@ -32,6 +33,7 @@ __all__ = [
     "Hash",
     "HeavyKeeper",
     "HyperLogLog",
+    "SimpleError",
     "StreamEntryKey",
     "StreamGroup",
     "StreamRangeTest",
@@ -40,6 +42,7 @@ __all__ = [
     "TimeSeriesRule",
     "XStream",
     "ZSet",
+    "current_time",
     "get_all_commands_info",
     "get_categories",
     "get_command_info",

@@ -4,12 +4,13 @@ import re
 from typing import Any
 
 from fakeredis import _msgs as msgs
-from fakeredis._command_args_parsing import Int, RedisType
-from fakeredis._commands import Key, command
+from fakeredis._commands import Key, RedisType, command
 from fakeredis._core import CommandItem
-from fakeredis._helpers import SimpleError, casematch
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
+from fakeredis.model import SimpleError
 from fakeredis.model._array import MAX_ARRAY_INDEX, Array, compile_regex
+
+from .helpers import Int, casematch
 
 _INVALID_INDEX_MSG = "ERR invalid array index"
 _INDEX_OVERFLOW_MSG = "ERR array index overflow"

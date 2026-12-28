@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from typing import Any, Callable
 
-from fakeredis._helpers import SimpleError
+from fakeredis.model import SimpleError
 
 
 class LuaLibraryError(SimpleError):

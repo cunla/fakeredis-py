@@ -12,9 +12,9 @@ from fakeredis import _msgs as msgs
 from fakeredis._clients._base import FakeBaseConnectionMixin
 from fakeredis._clients._setup import build_client_kwds
 from fakeredis._core import FakeServer
-from fakeredis._helpers import PushMessage
 from fakeredis._socket import AsyncFakeSocket
 from fakeredis._typing import RaiseErrorTypes, Self, ServerType, VersionType
+from fakeredis.commands_mixins.helpers import PushMessage
 
 # None is a reply (nil), so running out of time needs a marker of its own.
 _NO_RESPONSE = object()

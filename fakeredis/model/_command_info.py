@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, AnyStr
 
-from fakeredis._helpers import asbytes
+from ._general import asbytes
 
 
 @dataclass(frozen=True)

@@ -10,8 +10,8 @@ from typing import Callable, Iterator
 
 from sortedcontainers import SortedDict
 
-from fakeredis._helpers import compile_pattern
 from fakeredis.model._base_type import BaseModel
+from fakeredis.model._general import compile_pattern
 
 # Redis keeps 2**64 - 1 as a marker, so the largest index is one less
 MAX_ARRAY_INDEX = 2**64 - 2
