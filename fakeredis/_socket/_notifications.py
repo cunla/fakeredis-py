@@ -15,13 +15,50 @@ from fakeredis.model import Hash
 LOGGER = logging.getLogger("fakeredis")
 
 # Commands whose keyspace event is not named after the command.
-KEYSPACE_EVENT_NAMES = {b"himport set": b"hset"}
+KEYSPACE_EVENT_NAMES = {
+    b"expireat": b"expire",
+    b"himport set": b"hset",
+    b"pexpire": b"expire",
+    b"pexpireat": b"expire",
+    b"psetex": b"set",
+    b"setex": b"set",
+}
+
+
+def _may_match_key_events(pattern: bytes) -> bool:
+    """Whether a pattern can match a `__keyspace@0__:` or `__keyevent@0__:` channel, going by what precedes its first
+    wildcard.
+    """
+    literal = re.split(rb"[*?\[\\]", pattern, maxsplit=1)[0]
+    return literal.startswith(b"__key") or b"__key".startswith(literal)
 
 
 class NotificationsMixin(CommandsMixinBase):
     _db_num: int
     # Subkey (hash field) events recorded by the currently running command: (event, key, subkeys)
     _subkey_events: list[tuple[bytes, bytes, list[bytes]]]
+    # Events the currently running command sends after the one named after it: (event, key)
+    _key_events: list[tuple[bytes, bytes]]
+    _pubsub: int
+
+    def publish_expired_keys(self) -> bool:
+        """Remove the keys that are due if this socket is subscribed to key events, and return whether it is.
+
+        Nothing else removes them while no command runs, so whoever waits for a message calls this every now and then.
+        """
+        if not self._pubsub:
+            return False
+        server = self._server
+        with server.lock:
+            listening = any(
+                self in socks for channel, socks in server.subscribers.items() if channel.startswith(b"__key")
+            ) or any(self in socks for pattern, socks in server.psubscribers.items() if _may_match_key_events(pattern))
+            if listening:
+                server.remove_expired_keys()
+        return listening
+
+    def add_key_event(self, event: bytes, key: bytes) -> None:
+        self._key_events.append((event, key))
 
     def _publish_to_channel(
         self, channel: bytes, message: bytes, pattern_regex: dict[bytes, re.Pattern[bytes]]

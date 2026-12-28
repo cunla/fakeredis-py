@@ -11,8 +11,15 @@ from typing import Any, Callable
 
 
 class Database(MutableMapping):  # type: ignore
-    def __init__(self, lock: threading.Lock | None, *args: Any, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        lock: threading.Lock | None,
+        *args: Any,
+        on_expired: Callable[[bytes], None] | None = None,
+        **kwargs: Any,
+    ) -> None:
         self._dict: dict[bytes, Any] = dict(*args, **kwargs)
+        self._on_expired = on_expired  # called with each key that expires
         self.time = 0.0
         # (expiry, key) for every expiry ever stored, soonest first, so sweeping out expired keys only looks at the
         # ones that are due rather than at every key. Entries are not removed when a key is deleted or its expiry
@@ -81,7 +88,7 @@ class Database(MutableMapping):  # type: ignore
         return item.expireat is not None and item.expireat < self.time
 
     def schedule_expiry(self, key: bytes, expireat: float | None) -> None:
-        """Record that the item stored at `key` now expires at `expireat`, so `_remove_expired` will find it."""
+        """Record that the item stored at `key` now expires at `expireat`, so `remove_expired` will find it."""
         if expireat is None:
             return
         heap = self._expiry_heap
@@ -91,7 +98,8 @@ class Database(MutableMapping):  # type: ignore
             heapq.heapify(heap)
         heapq.heappush(heap, (expireat, key))
 
-    def _remove_expired(self) -> None:
+    def remove_expired(self) -> None:
+        """Remove every key that is due, the one that expired first going first."""
         heap = self._expiry_heap
         while heap and heap[0][0] < self.time:
             _, key = heapq.heappop(heap)
@@ -103,10 +111,12 @@ class Database(MutableMapping):  # type: ignore
         """Delete a key whose time has come."""
         del self._dict[key]
         self._mark_watchers(key)
+        if self._on_expired is not None:
+            self._on_expired(key)
 
     def random_key(self) -> bytes | None:
         """A random live key, or None if there are none, without copying the keys."""
-        self._remove_expired()
+        self.remove_expired()
         if not self._dict:
             return None
         index = random.randrange(len(self._dict))
@@ -127,11 +137,11 @@ class Database(MutableMapping):  # type: ignore
         del self._dict[key]
 
     def __iter__(self) -> Iterator[bytes]:
-        self._remove_expired()
+        self.remove_expired()
         return iter(self._dict)
 
     def __len__(self) -> int:
-        self._remove_expired()
+        self.remove_expired()
         return len(self._dict)
 
     # Databases use identity semantics: they are mutable and are keyed by index on the server, never compared by

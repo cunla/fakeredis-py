@@ -659,3 +659,9 @@ def test_string_is_not_a_hyperloglog(r: ClientType):
             r.pfadd(key, "a")
         with pytest.raises(RESPONSE_ERRORS, match="Key is not a valid HyperLogLog string value"):
             r.pfcount(key)
+
+
+def test_psetex_keeps_milliseconds(r: ClientType):
+    r.psetex("foo", 900, "bar")
+    assert r.get("foo") == b"bar"
+    assert 500 < r.pttl("foo") <= 900

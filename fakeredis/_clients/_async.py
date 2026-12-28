@@ -11,7 +11,7 @@ import redis.asyncio as redis_async
 from fakeredis import _msgs as msgs
 from fakeredis._clients._base import FakeBaseConnectionMixin
 from fakeredis._clients._setup import build_client_kwds
-from fakeredis._core import DEFAULT_VERSION, FakeServer
+from fakeredis._core import DEFAULT_VERSION, EXPIRY_POLL_INTERVAL, FakeServer
 from fakeredis._helpers import PushMessage
 from fakeredis._socket import AsyncFakeSocket
 from fakeredis._typing import RaiseErrorTypes, Self, ServerType, VersionType
@@ -103,6 +103,7 @@ class FakeBaseAsyncConnection(FakeBaseConnectionMixin):
     async def can_read(self, timeout: float | None = 0) -> bool:
         if not self.is_connected:
             await self.connect()
+        polls_expiry = self._sock is not None and self._sock.publish_expired_keys()
         if timeout == 0:
             return self._sock is not None and not self._sock.responses.empty()
         # asyncio.Queue has no "wait until non-empty without consuming" API, so wait on the socket's _response_available
@@ -125,10 +126,16 @@ class FakeBaseAsyncConnection(FakeBaseConnectionMixin):
             remaining = None if timeout is None else timeout - (loop.time() - start)
             if remaining is not None and remaining <= 0:
                 return False
+            wait = remaining
+            if polls_expiry and (remaining is None or remaining > EXPIRY_POLL_INTERVAL):
+                wait = EXPIRY_POLL_INTERVAL
             try:
-                await asyncio.wait_for(self._sock._response_available.wait(), remaining)
+                await asyncio.wait_for(self._sock._response_available.wait(), wait)
             except asyncio.TimeoutError:
-                return False
+                if wait == remaining:
+                    return False
+                if self._sock is not None:
+                    self._sock.publish_expired_keys()
 
     async def _get_from_local_cache(self, command: Sequence[str]) -> None:
         return None

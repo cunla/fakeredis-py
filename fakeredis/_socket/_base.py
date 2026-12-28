@@ -101,6 +101,7 @@ class BaseFakeSocket(NotificationsMixin):
         self._blocked = False
         self._unblock_reason: bytes | None = None
         self._subkey_events = []
+        self._key_events = []
         self._fieldsets = {}
         self._parser = self._parse_commands()
         self._parser.send(None)
@@ -284,6 +285,8 @@ class BaseFakeSocket(NotificationsMixin):
                 now = time.time()
                 for db in self._server.dbs.values():
                     db.time = now
+                if self._server.subscribers or self._server.psubscribers:
+                    self._server.remove_expired_keys()  # so that their events come before those of this command
                 sig.check_arity(cmd_arguments)
                 if self._queueing and self._transaction is not None and msgs.FLAG_TRANSACTION not in sig.flags:
                     if self.server_type == "dragonfly" and cmd in DRAGONFLY_NO_TRANSACTION_COMMANDS:
@@ -320,6 +323,7 @@ class BaseFakeSocket(NotificationsMixin):
     ) -> Any:
         command_items: list[CommandItem] = []
         self._subkey_events = []
+        self._key_events = []
         is_dragonfly = self.server_type == "dragonfly"
         try:
             ret = sig.apply(args, self._db)
@@ -352,6 +356,8 @@ class BaseFakeSocket(NotificationsMixin):
         if is_dragonfly:
             dirty_watched_keys(self._db, sig, command_items)
         self._keyspace_notifications(command_items, sig.name.encode())
+        for event, key in self._key_events:
+            self._server.publish_key_event(self._db_num, event, key)
         self._subkey_notifications(command_items)
         return result
 

@@ -11,10 +11,11 @@ import time
 import weakref
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Dict
 
 from fakeredis._core._config import current_settings
 from fakeredis._core._database import Database
+from fakeredis._helpers import compile_pattern
 from fakeredis._typing import ServerType, VersionType
 from fakeredis.model import AccessControlList, Hash
 
@@ -124,6 +125,24 @@ class DbDetails:
         return res
 
 
+class _Databases(Dict[int, Database]):
+    """The databases of a server by index, each created when it is first asked for."""
+
+    def __init__(self, server: FakeServer) -> None:
+        super().__init__()
+        self._server = weakref.ref(server)
+        self._lock = server.lock
+
+    def __missing__(self, index: int) -> Database:
+        def publish_expired(key: bytes) -> None:
+            server = self._server()
+            if server is not None:
+                server.publish_key_event(index, b"expired", key)
+
+        self[index] = Database(self._lock, on_expired=publish_expired)
+        return self[index]
+
+
 class FakeServer:
     _servers_map: ClassVar[dict[str, FakeServer]] = {}
     _servers_lock: ClassVar[threading.Lock] = threading.Lock()
@@ -147,7 +166,7 @@ class FakeServer:
         - `aclfile`: The path to the ACL file.
         """
         self.lock = threading.Lock()
-        self.dbs: dict[int, Database] = defaultdict(lambda: Database(self.lock))
+        self.dbs: dict[int, Database] = _Databases(self)
         # Maps channel/pattern to a weak set of sockets
         self.script_cache: dict[bytes, bytes] = {}  # Maps SHA1 to the script source
         self.subscribers: dict[bytes, weakref.WeakSet[Any]] = defaultdict(weakref.WeakSet)
@@ -240,6 +259,31 @@ class FakeServer:
         finished = [cursor_key for cursor_key, (held, _) in self.scan_cursors.items() if held is snapshot]
         for cursor_key in finished:
             del self.scan_cursors[cursor_key]
+
+    def publish(self, channel: bytes, message: bytes) -> int:
+        """Send a message to the subscribers of a channel, and return how many there are."""
+        receivers = 0
+        for sock in self.subscribers.get(channel, ()):
+            sock.put_push([b"message", channel, message])
+            receivers += 1
+        for pattern, socks in self.psubscribers.items():
+            if compile_pattern(pattern).match(channel):
+                for sock in socks:
+                    sock.put_push([b"pmessage", pattern, channel, message])
+                    receivers += 1
+        return receivers
+
+    def publish_key_event(self, db_num: int, event: bytes, key: bytes) -> None:
+        if self.subscribers or self.psubscribers:
+            self.publish(b"__keyspace@%d__:%s" % (db_num, key), event)
+            self.publish(b"__keyevent@%d__:%s" % (db_num, event), key)
+
+    def remove_expired_keys(self) -> None:
+        """Remove every key that is due, in all databases, which tells the subscribers. Called with the lock held."""
+        now = time.time()
+        for db in self.dbs.values():
+            db.time = now
+            db.remove_expired()
 
     def get_next_client_id(self) -> int:
         with self.lock:

@@ -94,6 +94,8 @@ class FakeBaseConnection(FakeBaseConnectionMixin):
         conn = cast(Any, self)  # disconnect() belongs to the client library's connection class
         responses = conn._sock.responses
         if self._server.connected and deadline is None:
+            if conn._sock.publish_expired_keys() and not FakeSelector(conn._sock).check_can_read(None):
+                raise self._connection_error_class(msgs.CONNECTION_ERROR_MSG)  # closed in the meantime
             return responses.get()
         try:
             return responses.get_nowait()

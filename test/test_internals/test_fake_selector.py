@@ -59,3 +59,11 @@ def test_wakes_when_the_socket_closes(sock: FakeSocket):
 def test_times_out_with_a_frozen_clock(sock: FakeSocket):
     with mock.patch("time.monotonic", return_value=1000.0):
         assert FakeSelector(sock).check_can_read(0.05) is False
+
+
+@pytest.mark.timeout(10)
+def test_subscriber_times_out_with_a_frozen_clock(sock: FakeSocket):
+    sock.psubscribe(b"__key*")
+    sock.responses.get_nowait()  # the reply to the subscription
+    with mock.patch("time.monotonic", return_value=1000.0):
+        assert FakeSelector(sock).check_can_read(0.25) is False

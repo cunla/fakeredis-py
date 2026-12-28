@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import sys
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import Any, Callable
 
 from fakeredis import _msgs as msgs
 from fakeredis._command_args_parsing import Float, Int, extract_args
@@ -93,6 +93,8 @@ def _lcs(s1: bytes, s2: bytes) -> tuple[int, bytes, list[Any]]:
 
 
 class StringCommandsMixin(CommandsMixinBase, ABC):
+    add_key_event: Callable[[bytes, bytes], None]
+
     @property
     @abstractmethod
     def version(self) -> VersionType:
@@ -343,7 +345,8 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
         if ms <= 0 or self._db.time * 1000 + ms >= 2**63:
             raise SimpleError(msgs.INVALID_EXPIRE_MSG.format("psetex"))
         key.value = value
-        key.expireat = int(self._db.time + ms / 1000.0)
+        key.expireat = self._db.time + ms / 1000.0
+        self.add_key_event(b"expire", key.key)
         return OK
 
     @command(name="SET", fixed=(Key(), bytes), repeat=(bytes,))
@@ -388,6 +391,8 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
             key.expireat = self._db.time + ex
         if px is not None:
             key.expireat = self._db.time + px / 1000.0
+        if any(expiry is not None for expiry in (ex, px, exat, pxat)):
+            self.add_key_event(b"expire", key.key)
         return OK if not get else old_value
 
     @command((Key(), Int, bytes))
@@ -396,6 +401,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
             raise SimpleError(msgs.INVALID_EXPIRE_MSG.format("setex"))
         key.value = value
         key.expireat = int(self._db.time + seconds)
+        self.add_key_event(b"expire", key.key)
         return OK
 
     @command((Key(), bytes))

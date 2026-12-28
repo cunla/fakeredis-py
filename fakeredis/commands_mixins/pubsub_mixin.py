@@ -106,20 +106,7 @@ class PubSubCommandsMixin(CommandsMixinBase):
 
     @command((bytes, bytes))
     def publish(self, channel: bytes, message: bytes) -> int:
-        receivers = 0
-        msg = [b"message", channel, message]
-        subs: Iterable[Any] = self._server.subscribers.get(channel, set())
-        for sock in subs:
-            sock.put_push(msg)
-            receivers += 1
-        for pattern, socks in self._server.psubscribers.items():
-            regex = compile_pattern(pattern)
-            if regex.match(channel):
-                msg = [b"pmessage", pattern, channel, message]
-                for sock in socks:
-                    sock.put_push(msg)
-                    receivers += 1
-        return receivers
+        return self._server.publish(channel, message)
 
     @command((bytes, bytes))
     def spublish(self, channel: bytes, message: bytes) -> int:
