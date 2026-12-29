@@ -10,6 +10,11 @@ toc_depth: 2
 
 ## v2.42.2
 
+### 🐛 Bug Fixes
+
+- fix: a command that the emulated version does not have yet, such as `SINTERCARD` on Redis 6, is now refused before its
+  arguments are looked at. Queueing one aborts the whole transaction, as on a real server
+
 ### 🧰 Maintenance
 
 - perf(list): `LPUSH`, `LPOP` and other commands that add or remove items at the head of a list no longer slow down as

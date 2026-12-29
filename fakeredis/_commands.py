@@ -5,14 +5,14 @@ Argument converters live in `_command_args_parsing.py`, and `CommandItem` in `_c
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Callable
 
 from . import _msgs as msgs
 from ._command_args_parsing import RedisType
-from ._core import CommandItem, Database
+from ._core import CommandItem, Database, ServerFeatures
 from ._helpers import SimpleError
-from ._typing import ServerType
+from ._typing import ServerType, VersionType
 from .model import HyperLogLog
 
 SUPPORTED_COMMANDS: dict[str, Signature] = {}  # Dictionary of supported commands name => Signature
@@ -51,7 +51,13 @@ class Signature:
         args: tuple[str] = (),  # type:ignore
         flags: str = "",
         server_types: Collection[ServerType] = ("redis", "valkey", "dragonfly", "kividb"),
+        since: VersionType | Mapping[ServerType, VersionType] = (),
     ):
+        """
+        :param server_types: The server types that have the command.
+        :param since: The version the command arrived in: one for every server type, or one for each. A server type that
+            is left out has the command whatever its version.
+        """
         self.name = name
         self.func_name = func_name
         self.fixed = fixed
@@ -59,6 +65,18 @@ class Signature:
         self.flags = set(flags)
         self.command_args = args
         self.server_types: set[ServerType] = set(server_types)
+        if isinstance(since, tuple):
+            since = dict.fromkeys(self.server_types, since)
+        if not since.keys() <= self.server_types:
+            raise TypeError(
+                f"{name}: `since` names server types without the command: {since.keys() - self.server_types}"
+            )
+        self._since: dict[ServerType, VersionType] = {type_: since.get(type_, ()) for type_ in self.server_types}
+
+    def exists_in(self, server: ServerFeatures) -> bool:
+        """Whether a server of this type and version has the command."""
+        since = self._since.get(server.server_type)
+        return since is not None and server.version >= since
 
     def check_arity(self, args: Sequence[Any]) -> None:
         if len(args) == len(self.fixed):

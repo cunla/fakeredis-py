@@ -124,7 +124,7 @@ DRAGONFLY_SCRIPT_HELP = [
 _REPLICATED_COMMANDS = frozenset({"publish", "spublish", "pfcount"})
 
 # Servers that have Redis Functions. Dragonfly and KiviDB answer FUNCTION and FCALL as unknown commands.
-_FUNCTION_SERVER_TYPES: tuple[ServerType, ...] = ("redis", "valkey")
+_FUNCTION_SERVERS: dict[str, Any] = {"server_types": ("redis", "valkey"), "since": (7,)}
 
 
 class ScriptingCommandsMixin(CommandsMixinBase):
@@ -503,18 +503,16 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             raise SimpleError(msgs.NO_MATCHING_SCRIPT_MSG)
         return self.eval(script, keys_count, *keys_and_args)
 
-    @command(name="EVAL_RO", fixed=(bytes, Int), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
+    @command(name="EVAL_RO", fixed=(bytes, Int), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT, since=(7,))
     def eval_ro(self, script: bytes, numkeys: int, *keys_and_args: bytes) -> Any:
-        self._require_version_7("eval_ro")
         self._script_read_only = True
         try:
             return self.eval(script, numkeys, *keys_and_args)
         finally:
             self._script_read_only = False
 
-    @command(name="EVALSHA_RO", fixed=(bytes, bytes), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
+    @command(name="EVALSHA_RO", fixed=(bytes, bytes), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT, since=(7,))
     def evalsha_ro(self, sha1: bytes, numkeys: bytes, *keys_and_args: bytes) -> Any:
-        self._require_version_7("evalsha_ro")
         self._script_read_only = True
         try:
             return self.evalsha(sha1, numkeys, *keys_and_args)
@@ -593,11 +591,6 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         engine: FunctionsEngine = s._lua_functions
         return engine
 
-    def _require_version_7(self, command_name: str) -> None:
-        """Functions and the read-only variants of EVAL arrived in Redis 7."""
-        if not self.features.has_functions:
-            raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format(command_name))
-
     def _function_redis_call(self, lua_runtime: Any, read_only: bool, *args: Any) -> Any:
         """`redis.call` from a function: EVAL's, plus refusing writes to a read-only function, in Redis 7's wording."""
         valkey = self.server_type == "valkey"
@@ -634,10 +627,9 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         fixed=(bytes,),
         repeat=(bytes,),
         flags=msgs.FLAG_NO_SCRIPT,
-        server_types=_FUNCTION_SERVER_TYPES,
+        **_FUNCTION_SERVERS,
     )
     def function_load(self, *args: bytes) -> bytes:
-        self._require_version_7("function")
         replace = False
         for option in args[:-1]:
             if option.lower() != b"replace":
@@ -646,9 +638,8 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             replace = True
         return self._functions().load(args[-1], replace)
 
-    @command(name="FUNCTION DELETE", fixed=(bytes,), flags=msgs.FLAG_NO_SCRIPT, server_types=_FUNCTION_SERVER_TYPES)
+    @command(name="FUNCTION DELETE", fixed=(bytes,), flags=msgs.FLAG_NO_SCRIPT, **_FUNCTION_SERVERS)
     def function_delete(self, library_name: bytes) -> SimpleString:
-        self._require_version_7("function")
         self._functions().delete(library_name)
         return OK
 
@@ -657,10 +648,9 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         fixed=(),
         repeat=(bytes,),
         flags=msgs.FLAG_NO_SCRIPT,
-        server_types=_FUNCTION_SERVER_TYPES,
+        **_FUNCTION_SERVERS,
     )
     def function_flush(self, *args: bytes) -> SimpleString:
-        self._require_version_7("function")
         if len(args) > 1:
             raise SimpleError(msgs.FUNCTION_SUBCOMMAND_SYNTAX_MSG.format("FLUSH"))
         if args and args[0].lower() not in (b"sync", b"async"):
@@ -673,10 +663,9 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         fixed=(),
         repeat=(bytes,),
         flags=msgs.FLAG_NO_SCRIPT,
-        server_types=_FUNCTION_SERVER_TYPES,
+        **_FUNCTION_SERVERS,
     )
     def function_list(self, *args: bytes) -> list[dict[bytes, Any]]:
-        self._require_version_7("function")
         with_code = False
         pattern: bytes | None = None
         i = 0
@@ -711,9 +700,8 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             result.append(info)
         return result
 
-    @command(name="FUNCTION STATS", fixed=(), flags=msgs.FLAG_NO_SCRIPT, server_types=_FUNCTION_SERVER_TYPES)
+    @command(name="FUNCTION STATS", fixed=(), flags=msgs.FLAG_NO_SCRIPT, **_FUNCTION_SERVERS)
     def function_stats(self) -> dict[bytes, Any]:
-        self._require_version_7("function")
         libraries = self._functions().libraries.values()
         return {
             b"running_script": None,
@@ -725,15 +713,13 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             },
         }
 
-    @command(name="FUNCTION KILL", fixed=(), flags=msgs.FLAG_NO_SCRIPT, server_types=_FUNCTION_SERVER_TYPES)
+    @command(name="FUNCTION KILL", fixed=(), flags=msgs.FLAG_NO_SCRIPT, **_FUNCTION_SERVERS)
     def function_kill(self) -> None:
-        self._require_version_7("function")
         # A function runs to completion under the server lock, so there is never one to kill.
         raise SimpleError(msgs.FUNCTION_NOTBUSY_MSG)
 
-    @command(name="FUNCTION DUMP", fixed=(), flags=msgs.FLAG_NO_SCRIPT, server_types=_FUNCTION_SERVER_TYPES)
+    @command(name="FUNCTION DUMP", fixed=(), flags=msgs.FLAG_NO_SCRIPT, **_FUNCTION_SERVERS)
     def function_dump(self) -> bytes:
-        self._require_version_7("function")
         return self._functions().dump()
 
     @command(
@@ -741,10 +727,9 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         fixed=(bytes,),
         repeat=(bytes,),
         flags=msgs.FLAG_NO_SCRIPT,
-        server_types=_FUNCTION_SERVER_TYPES,
+        **_FUNCTION_SERVERS,
     )
     def function_restore(self, payload: bytes, *args: bytes) -> SimpleString:
-        self._require_version_7("function")
         if len(args) > 1:
             raise SimpleError(msgs.FUNCTION_SUBCOMMAND_SYNTAX_MSG.format("RESTORE"))
         policy = args[0].lower() if args else b"append"
@@ -753,14 +738,12 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         self._functions().restore(payload, policy)
         return OK
 
-    @command(name="FUNCTION", fixed=(), flags=msgs.FLAG_NO_SCRIPT, server_types=_FUNCTION_SERVER_TYPES)
+    @command(name="FUNCTION", fixed=(), flags=msgs.FLAG_NO_SCRIPT, **_FUNCTION_SERVERS)
     def function(self) -> None:
-        self._require_version_7("function")
         raise SimpleError(msgs.WRONG_ARGS_MSG6.format("function"))
 
-    @command(name="FUNCTION HELP", fixed=(), server_types=_FUNCTION_SERVER_TYPES)
+    @command(name="FUNCTION HELP", fixed=(), **_FUNCTION_SERVERS)
     def function_help(self) -> list[bytes]:
-        self._require_version_7("function")
         # Redis 7.0 still listed the library description it had dropped, and still said "Prints".
         before_7_1 = not self.features.has_reworded_help
         help_strings = [
@@ -812,30 +795,28 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         fixed=(bytes, bytes),
         repeat=(bytes,),
         flags=msgs.FLAG_NO_SCRIPT,
-        server_types=_FUNCTION_SERVER_TYPES,
+        **_FUNCTION_SERVERS,
     )
     def fcall(self, function_name: bytes, numkeys: bytes, *keys_and_args: bytes) -> Any:
-        return self._fcall("fcall", function_name, numkeys, keys_and_args, read_only_command=False)
+        return self._fcall(function_name, numkeys, keys_and_args, read_only_command=False)
 
     @command(
         name="FCALL_RO",
         fixed=(bytes, bytes),
         repeat=(bytes,),
         flags=msgs.FLAG_NO_SCRIPT,
-        server_types=_FUNCTION_SERVER_TYPES,
+        **_FUNCTION_SERVERS,
     )
     def fcall_ro(self, function_name: bytes, numkeys: bytes, *keys_and_args: bytes) -> Any:
-        return self._fcall("fcall_ro", function_name, numkeys, keys_and_args, read_only_command=True)
+        return self._fcall(function_name, numkeys, keys_and_args, read_only_command=True)
 
     def _fcall(
         self,
-        command_name: str,
         function_name: bytes,
         numkeys_arg: bytes,
         keys_and_args: tuple[bytes, ...],
         read_only_command: bool,
     ) -> Any:
-        self._require_version_7(command_name)
         engine = self._functions()
         function = engine.find(function_name)
         if function is None:

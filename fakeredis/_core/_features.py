@@ -1,7 +1,8 @@
 """What a server does differently depending on its type and version.
 
 Every comparison with a server version belongs here, under a name that says what changed. To support a new release, add
-the features it brings, or give an existing feature the version in which another server type got it.
+the features it brings, or give an existing feature the version in which another server type got it. The one exception is
+a whole command that a server lacks, which is declared by the `since` option of `@command`.
 """
 
 from __future__ import annotations
@@ -42,18 +43,6 @@ class ServerFeatures:
         self.server_type = server_type
         self.version = version
 
-    # Commands
-    has_sintercard = _since((7,))
-    # Functions, and the read-only variants of EVAL
-    has_functions = _since((7,))
-    has_digest = _since((8, 4))
-    has_delex = _since((8, 4), valkey=(9, 2))
-    # KiviDB reports redis_version 7.0.15 but ships INCREX and XNACK
-    has_increx = _since((8, 8), valkey=(9, 2), kividb=ALWAYS)
-    has_xnack = _since((8, 8), kividb=ALWAYS)
-    # XDELEX and XACKDEL
-    has_xdelex = _since(ALWAYS, valkey=(9, 2))
-
     # EXEC followed by conditions the transaction depends on
     exec_takes_conditions = _since(valkey=(9, 2))
 
@@ -74,8 +63,6 @@ class ServerFeatures:
     has_subkey_notifications = _since(redis=(8, 8))
 
     # Error and help texts
-    # An unknown subcommand of FUNCTION is reported as such, rather than as a wrong number of arguments
-    reports_unknown_function_subcommand = _since(redis=(7,), valkey=(7,))
     # The error for an unknown subcommand no longer mentions a wrong number of arguments
     has_short_unknown_subcommand_error = _since((7,), dragonfly=NEVER, kividb=ALWAYS)
     # HELP says "Print this help" rather than "Prints", and FUNCTION HELP no longer lists the library description
