@@ -1,4 +1,4 @@
-"""The `bit` library of Lua scripts, and `redis.sha1hex`."""
+"""The `bit` and `cmsgpack` libraries of Lua scripts, and `redis.sha1hex`."""
 
 from __future__ import annotations
 
@@ -48,10 +48,56 @@ def test_bit(r: ClientType, values: str, expected: list[Any]):
 
 
 @pytest.mark.parametrize(
+    "values,expected",
+    [
+        ("1, -1, 127, 128, -32, -33", [b"\x01", b"\xff", b"\x7f", b"\xcc\x80", b"\xe0", b"\xd0\xdf"]),
+        ("200, -200, 70000", [b"\xcc\xc8", b"\xd1\xff\x38", b"\xce\x00\x01\x11\x70"]),
+        ("5000000000, -5000000000", [b"\xcf\0\0\0\x01\x2a\x05\xf2\0", b"\xd3\xff\xff\xff\xfe\xd5\xfa\x0e\0"]),
+        ("1.5, 0.1", [b"\xca\x3f\xc0\0\0", b"\xcb\x3f\xb9\x99\x99\x99\x99\x99\x9a"]),
+        ("'a', string.rep('a', 40)", [b"\xa1a", b"\xd9\x28" + b"a" * 40]),
+        ("true, false, nil, redis.call", [b"\xc3", b"\xc2", b"\xc0", b"\xc0"]),
+        ("{}, {1, 2, 3}, {a=1}", [b"\x90", b"\x93\1\2\3", b"\x81\xa1a\1"]),
+        ("{1, nil, 3}", [b"\x82\1\1\3\3"]),
+        ("{" * 18 + "1" + "}" * 18, [b"\x91" * 16 + b"\xc0"]),
+    ],
+)
+def test_cmsgpack_pack(r: ClientType, values: str, expected: list[bytes]):
+    # Packing several values at once is the same as packing each and joining them
+    assert r.eval(f"return cmsgpack.pack({values})", 0) == b"".join(expected)
+
+
+@pytest.mark.parametrize("length", [31, 32, 255, 256, 65535, 65536])
+def test_cmsgpack_round_trip_of_lengths(r: ClientType, length: int):
+    script = """
+    local text = cmsgpack.unpack(cmsgpack.pack(string.rep('x', ARGV[1])))
+    local list = {}
+    for i = 1, ARGV[1] do list[i] = i % 100 end
+    local unpacked = cmsgpack.unpack(cmsgpack.pack(list))
+    return {#text, #unpacked, unpacked[tonumber(ARGV[1])]}
+    """
+    assert r.eval(script, 0, length) == [length, length, length % 100]
+
+
+def test_cmsgpack_unpack(r: ClientType):
+    assert _eval_list(r, "cmsgpack.unpack(cmsgpack.pack(1, 'x', true, {1, 2}))") == [1, b"x", 1, [1, 2]]
+    assert r.eval("return cmsgpack.unpack(cmsgpack.pack({a={b={1, 2}}})).a.b", 0) == [1, 2]
+    assert r.eval("return tostring(cmsgpack.unpack(cmsgpack.pack(0.1)))", 0) == b"0.1"
+    assert r.eval("return cmsgpack.unpack('')", 0) is None
+    assert _eval_list(r, "cmsgpack.unpack_one(cmsgpack.pack(1, 2))") == [1, 1]
+    assert _eval_list(r, "cmsgpack.unpack_one(cmsgpack.pack(1, 2), 1)") == [-1, 2]
+    assert _eval_list(r, "cmsgpack.unpack_limit(cmsgpack.pack(1, 2, 3), 2)") == [2, 1, 2]
+    assert _eval_list(r, "cmsgpack.unpack_limit(cmsgpack.pack(1, 2, 3), 2, 1)") == [-1, 2, 3]
+
+
+@pytest.mark.parametrize(
     "call,error",
     [
         ("bit.band()", r"bad argument #1 to 'band' \(number expected, got no value\)"),
         ("bit.band('x', 1)", r"bad argument #1 to 'band' \(number expected, got string\)"),
+        ("cmsgpack.pack()", r"bad argument #0 to 'pack' \(MessagePack pack needs input\.\)"),
+        (r"cmsgpack.unpack('\146\1')", r"Missing bytes in input\."),
+        (r"cmsgpack.unpack('\193')", r"Bad data format in input\."),
+        ("cmsgpack.unpack_one('a', 5)", r"Start offset 5 greater than input length 1\."),
     ],
 )
 def test_library_errors(r: ClientType, real_server_details: ServerDetails, call: str, error: str):
@@ -66,12 +112,12 @@ def test_library_errors(r: ClientType, real_server_details: ServerDetails, call:
 @pytest.mark.unsupported_server_types("dragonfly", "kividb")
 def test_libraries_in_functions(r: ClientType):
     code = """#!lua name=libraries
-    redis.register_function('packed', function() return {bit.bor(1, 2)} end)
+    redis.register_function('packed', function() return {cmsgpack.pack({1}), bit.bor(1, 2)} end)
     redis.register_function('bad', function() return bit.band() end)
     """
     r.function_load(code, replace=True)
     try:
-        assert r.fcall("packed", 0) == [3]
+        assert r.fcall("packed", 0) == [b"\x91\1", 3]
         with pytest.raises(RESPONSE_ERRORS, match="user_function:3: bad argument #1 to 'band'"):
             r.fcall("bad", 0)
     finally:
