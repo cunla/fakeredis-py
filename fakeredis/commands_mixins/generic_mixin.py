@@ -98,7 +98,7 @@ class GenericCommandsMixin(CommandsMixinBase):
             msgs.DRAGONFLY_EXPIRE_UNSUPPORTED_OPTION if is_dragonfly else msgs.EXPIRE_UNSUPPORTED_OPTION
         )
         ((nx, xx, gt, lt), _) = extract_args(args, ("nx", "xx", "gt", "lt"), exception=unsupported_option)
-        if self.version < (7,) and any((nx, xx, gt, lt)):
+        if not self.features.has_expire_options and any((nx, xx, gt, lt)):
             raise SimpleError(msgs.WRONG_ARGS_MSG6.format("expire"))
         if is_dragonfly:
             # Dragonfly rejects only the two directly contradictory pairs; unlike redis it accepts NX alongside GT or LT
@@ -112,7 +112,8 @@ class GenericCommandsMixin(CommandsMixinBase):
             if (counter > 1) or (nx and xx):
                 raise SimpleError(msgs.NX_XX_GT_LT_ERROR_MSG)
         if invalid_in is not None:
-            msg = msgs.INVALID_EXPIRE_MSG if self.version < (7,) else msgs.INVALID_EXPIRE_MSG_REDIS_8
+            quoted = self.features.has_quoted_expire_error
+            msg = msgs.INVALID_EXPIRE_MSG_REDIS_8 if quoted else msgs.INVALID_EXPIRE_MSG
             raise SimpleError(msg.format(invalid_in))
         if (
             not key

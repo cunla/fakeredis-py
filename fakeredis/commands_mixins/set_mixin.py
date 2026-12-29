@@ -112,7 +112,7 @@ class SetCommandsMixin(CommandsMixinBase):
 
     @command((Int, bytes), (bytes,))
     def sintercard(self, numkeys: int, *args: bytes) -> int:
-        if self.version < (7,):
+        if not self.features.has_sintercard:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("sintercard"))
         if numkeys < 1:
             if self.server_type != "dragonfly":

@@ -21,7 +21,7 @@ from fakeredis._socket._dragonfly import (
 )
 from fakeredis._socket._notifications import NotificationsMixin
 from fakeredis._socket._resp import convert_to_resp2, extract_command, valid_response_type
-from fakeredis._typing import ResponseErrorType, ServerType, VersionType
+from fakeredis._typing import ResponseErrorType, ServerType
 from fakeredis.model import ClientInfo
 
 _file_no_counter = itertools.count(8)
@@ -76,6 +76,7 @@ class BaseFakeSocket(NotificationsMixin):
         info = dict(kwargs.pop("client_info", None) or {})
         super().__init__(*args, **kwargs)
         self._server: FakeServer = server
+        self.features = server.features
         self._fileno = _get_next_file_no()
         self._db_num = db
         self._db = server.dbs[self._db_num]
@@ -118,10 +119,6 @@ class BaseFakeSocket(NotificationsMixin):
     @property
     def current_user(self) -> bytes:
         return self._client_info.user
-
-    @property
-    def version(self) -> VersionType:
-        return self._server.version
 
     @property
     def server_type(self) -> ServerType:
@@ -204,15 +201,15 @@ class BaseFakeSocket(NotificationsMixin):
         if len(fields) < 2:
             return None
         container = decode_command_bytes(fields[0])
-        is_function = container == "function" and self.server_type in ("redis", "valkey") and self.version >= (7,)
+        is_function = container == "function" and self.features.reports_unknown_function_subcommand
         if container not in _CONTAINERS_NAMING_SUBCOMMAND[self.server_type] and not is_function:
             return None
         # redis remaps \r or \n in an error to ' ' to make it legal protocol
         subcommand = fields[1].decode(errors="replace").replace("\r", " ").replace("\n", " ")
         if self.server_type == "dragonfly":
             subcommand = subcommand.upper()
-        names_only_unknown = self.server_type == "kividb" or (self.server_type != "dragonfly" and self.version >= (7,))
-        msg = _UNKNOWN_SUBCOMMAND_MSG if names_only_unknown else _UNKNOWN_SUBCOMMAND_MSG6
+        short_error = self.features.has_short_unknown_subcommand_error
+        msg = _UNKNOWN_SUBCOMMAND_MSG if short_error else _UNKNOWN_SUBCOMMAND_MSG6
         return SimpleError(msg.format(subcommand[:128], container.upper()))
 
     def _extract_line(self, buf: bytes) -> tuple[bytes, bytes]:

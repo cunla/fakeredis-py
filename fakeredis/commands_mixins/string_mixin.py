@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 import sys
-from abc import ABC, abstractmethod
 from typing import Any, Callable
 
 from fakeredis import _msgs as msgs
@@ -18,7 +17,6 @@ from fakeredis._helpers import (
     casematch,
     fix_range_string,
 )
-from fakeredis._typing import VersionType
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import HyperLogLog
 
@@ -92,17 +90,12 @@ def _lcs(s1: bytes, s2: bytes) -> tuple[int, bytes, list[Any]]:
     return opt[l1][l2], result.encode(), matches
 
 
-class StringCommandsMixin(CommandsMixinBase, ABC):
+class StringCommandsMixin(CommandsMixinBase):
     add_key_event: Callable[[bytes, bytes], None]
-
-    @property
-    @abstractmethod
-    def version(self) -> VersionType:
-        pass
 
     def _incrby(self, key: CommandItem, amount: int) -> int:
         c = Int.decode(key.get(b"0")) + amount
-        key.update(self._encodeint(c))
+        key.update(Int.encode(c))
         return c
 
     @command((Key(bytes), bytes))
@@ -146,7 +139,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
 
     @command(name="DELEX", fixed=(Key(),), repeat=(bytes,), server_types=("redis", "valkey"))
     def delex(self, key: CommandItem, *args: bytes) -> int:
-        if self.version < ((9, 2) if self.server_type == "valkey" else (8, 4)):
+        if not self.features.has_delex:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("DELEX"))
         if self.server_type == "valkey":
             return self._valkey_delex(key, *args)
@@ -175,7 +168,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
 
     @command(name="DIGEST", fixed=(Key(bytes),), server_types=("redis",))
     def digest(self, key: CommandItem) -> bytes | None:
-        if self.version < (8, 4):
+        if not self.features.has_digest:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("DIGEST"))
         if key.value is None:
             return None
@@ -234,9 +227,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
 
     @command(name="INCREX", fixed=(Key(bytes),), repeat=(bytes,), server_types=("redis", "valkey", "kividb"))
     def increx(self, key: CommandItem, *args: bytes) -> list[Any]:
-        # KiviDB reports redis_version 7.0.15 but ships INCREX, so its support is keyed off the
-        # server type rather than the version it claims.
-        if self.server_type != "kividb" and self.version < ((9, 2) if self.server_type == "valkey" else (8, 8)):
+        if not self.features.has_increx:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("INCREX"))
         (byfloat, byint, saturate, lbound, ubound, ex, px, exat, pxat, persist, enx, nx, xx), _ = extract_args(
             args,
@@ -302,7 +293,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
             elif not Int.valid(int(amount)):
                 raise SimpleError(msgs.OVERFLOW_MSG)
 
-        key.update(self._encodefloat(result, True) if float_mode else self._encodeint(result))  # type: ignore[arg-type]
+        key.update(self._encodefloat(result, True) if float_mode else Int.encode(result))  # type: ignore[arg-type]
         if persist:
             key.expireat = None
         elif expire_time is not None and not (enx and key.expireat is not None):
@@ -365,8 +356,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
 
         if (xx and nx) or (sum(x is not None for x in [ex, px, exat, pxat]) + keepttl > 1):
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-        if nx and get and self.version < (7,):
-            # The command docs say this is allowed from Redis 7.0.
+        if nx and get and not self.features.set_takes_nx_with_get:
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
 
         old_value = None

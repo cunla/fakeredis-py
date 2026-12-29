@@ -4,10 +4,10 @@ from collections.abc import Collection
 from typing import Any, Callable
 
 from fakeredis import _msgs as msgs
-from fakeredis._command_args_parsing import Float, Int, extract_args
-from fakeredis._core import CommandItem, Database, FakeServer
+from fakeredis._command_args_parsing import Float, extract_args
+from fakeredis._core import CommandItem, Database, FakeServer, ServerFeatures
 from fakeredis._helpers import SimpleError, SimpleString, casematch, compile_pattern
-from fakeredis._typing import ServerType, VersionType
+from fakeredis._typing import ServerType
 from fakeredis.model import BaseModel, ClientInfo
 
 
@@ -23,6 +23,8 @@ class CommandsMixinBase:
     """Base class for command mixins: declares the attributes the socket provides, and the helpers several mixins
     share."""
 
+    # What this server does differently from other types and versions; compare versions there, not in a mixin
+    features: ServerFeatures
     _server: FakeServer
     _client_info: ClientInfo
     _db: Database
@@ -30,10 +32,6 @@ class CommandsMixinBase:
     _in_transaction: bool = False
     # HIMPORT fieldsets, name -> fields in the order HIMPORT PREPARE listed them. They belong to the connection.
     _fieldsets: dict[bytes, tuple[bytes, ...]]
-
-    @property
-    def version(self) -> VersionType:
-        raise NotImplementedError
 
     @property
     def server_type(self) -> ServerType:
@@ -150,14 +148,9 @@ class CommandsMixinBase:
             return int(round((key.expireat - self._db.time) * scale))  # noqa: RUF046  # int() satisfies mypy no-any-return
 
     def _encodefloat(self, value: float, humanfriendly: bool) -> bytes:
-        if self.version >= (7,):
+        if self.features.normalizes_negative_zero:
             value = 0 + value
         return Float.encode(value, humanfriendly)
-
-    def _encodeint(self, value: int) -> bytes:
-        if self.version >= (7,):
-            value = 0 + value
-        return Int.encode(value)
 
     @staticmethod
     def _key_value_type(key: CommandItem) -> SimpleString:

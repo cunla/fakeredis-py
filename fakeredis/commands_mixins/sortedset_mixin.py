@@ -187,10 +187,11 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         if incr and len(elements) != 2:
             raise SimpleError(msgs.ZADD_INCR_LEN_ERROR_MSG)
         # Parse all scores first, before updating
+        normalize = self.features.normalizes_negative_zero
         items = [
             (
                 (
-                    0.0 + Float.decode(elements[j]) if self.version >= (7,) else Float.decode(elements[j]),
+                    0.0 + Float.decode(elements[j]) if normalize else Float.decode(elements[j]),
                     elements[j + 1],
                 )
             )
@@ -495,8 +496,7 @@ class SortedSetCommandsMixin(CommandsMixinBase):
                 i += numkeys + 1
             elif casematch(arg, b"aggregate") and i + 1 < len(args):
                 aggregate = null_terminate(args[i + 1]).lower()
-                # The COUNT aggregator was added in redis 8.8
-                count_supported = self.version >= (8, 8) and self.server_type == "redis"
+                count_supported = self.features.has_aggregate_count
                 if aggregate not in (b"sum", b"min", b"max") and not (aggregate == b"count" and count_supported):
                     raise SimpleError(msgs.SYNTAX_ERROR_MSG)
                 i += 2
@@ -528,11 +528,7 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         # Redis only zeroes a NaN product for ZUNIONSTORE (see https://github.com/antirez/redis/issues/3954), while
         # dragonfly and valkey >= 9.1.3 do it for ZINTERSTORE too -- so there inf * 1 + inf * 0 sums to inf rather than
         # to NaN.
-        zero_nan_products = (
-            func in {"ZUNIONSTORE", "ZUNION"}
-            or self.server_type == "dragonfly"
-            or (self.server_type == "valkey" and self.version >= (9, 1, 3))
-        )
+        zero_nan_products = func in {"ZUNIONSTORE", "ZUNION"} or self.features.zinter_zeroes_nan_products
         # The sort affects the order of floating-point operations. Note that redis uses qsort(1), which has no stability
         # guarantees, so we can't be sure to match it in all cases.
         for s, w in sorted(zip(sets, weights), key=lambda x: len(x[0])):

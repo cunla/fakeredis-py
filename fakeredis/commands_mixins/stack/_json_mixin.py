@@ -519,8 +519,7 @@ class JSONCommandsMixin(CommandsMixinBase):
                 left_args.append(args[i])
                 i += 1
         if fpha is not None:
-            # The FPHA argument was added in redis 8.8
-            if self.version < (8, 8) or self.server_type != "redis":
+            if not self.features.has_json_fpha:
                 raise helpers.SimpleError(msgs.SYNTAX_ERROR_MSG)
             if fpha not in _FPHA_TYPES:
                 raise helpers.SimpleError(msgs.JSON_INVALID_FPHA_TYPE_MSG)
@@ -750,7 +749,7 @@ class JSONCommandsMixin(CommandsMixinBase):
         server_types=("redis",),
     )
     def json_numpowby(self, key: CommandItem, path_str: bytes, encoded_exponent: bytes, *args: bytes) -> Any:
-        if len(args) > 0 and self.version >= (8, 6):  # earlier versions ignore trailing arguments
+        if len(args) > 0 and self.features.json_numpowby_rejects_extra_args:
             raise helpers.SimpleError(msgs.WRONG_ARGS_MSG6.format("json.numpowby"))
         exponent = _decode_json_number(encoded_exponent)
         document = _get_existing_document(key, self.server_type)
@@ -777,7 +776,7 @@ class JSONCommandsMixin(CommandsMixinBase):
             return _encode_json_numbers(res)
         numbers = [item for item in res if item is not None]
         if len(numbers) == 0:
-            if self.version >= (8, 2):
+            if self.features.json_numpowby_error_omits_path:
                 raise helpers.SimpleError(msgs.JSON_PATH_NOT_FOUND_OR_NOT_NUMBER)
             raise helpers.SimpleError(msgs.JSON_PATH_NOT_FOUND_OR_NOT_NUMBER_WITH_PATH.format(_format_path(path_str)))
         return _encode_json_numbers(numbers[-1])
@@ -787,7 +786,7 @@ class JSONCommandsMixin(CommandsMixinBase):
         double.
         """
         if type(base) is int and type(exponent) is int:
-            if self.version < (8, 8):
+            if not self.features.json_numpowby_checks_overflow:
                 # Before Redis 8.8 the exponent is truncated to 32 bits and the result wraps around 64 bits, so a
                 # negative exponent is a huge one and `2 ** -1` is 0.
                 wrapped = pow(base, exponent % (1 << 32), 1 << 64)

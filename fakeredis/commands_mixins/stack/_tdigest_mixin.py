@@ -156,8 +156,7 @@ class TDigestCommandsMixin(CommandsMixinBase):
             raise SimpleError(msgs.TDIGEST_KEY_NOT_EXISTS)
         if any(q < 0 or q > 1 for q in quantiles):
             raise SimpleError(msgs.TDIGEST_BAD_QUANTILE)
-        # Before redis 8.10, a digest holding a single observation had no quantiles either.
-        single_is_nan = self.server_type != "redis" or self.version < (8, 10)
+        single_is_nan = not self.features.tdigest_has_quantiles_of_single_value
         if len(key.value) == 0 or (len(key.value) == 1 and single_is_nan):
             return [float("nan")] * len(quantiles)
         res: list[float] = []

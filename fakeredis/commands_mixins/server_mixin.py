@@ -80,8 +80,8 @@ class ServerCommandsMixin(CommandsMixinBase):
 
     @command(name="INFO", fixed=(), repeat=(bytes,))
     def info(self, *sections: bytes) -> bytes:
-        if len(sections) > 1 and self.server_type == "redis" and self.version < (7,):
-            raise SimpleError(msgs.SYNTAX_ERROR_MSG)  # Redis 7.0 made INFO take several sections
+        if len(sections) > 1 and not self.features.info_takes_several_sections:
+            raise SimpleError(msgs.SYNTAX_ERROR_MSG)
         requested = [section.lower() for section in sections]
         if self.server_type == "dragonfly":
             # Dragonfly prints the sections in the order asked, repeating one asked twice. Of the keywords it knows only

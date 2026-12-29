@@ -247,8 +247,9 @@ class ArrayCommandsMixin(CommandsMixinBase):
         if not key:
             return []
         arr: Array = key.value
-        # Empty indexes on the way count too, up to the number of elements, or since 8.12 the length of the array
-        newest_first = arr.lastitems(min(count, arr.length() if self.version >= (8, 12) else arr.count()))
+        # Empty indexes on the way count too, up to a limit
+        limit = arr.length() if self.features.arlastitems_reaches_array_length else arr.count()
+        newest_first = arr.lastitems(min(count, limit))
         return newest_first if args else newest_first[::-1]
 
     @command((Key(Array), ArrayIndex, ArrayIndex), (bytes,))

@@ -22,8 +22,8 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from fakeredis import _msgs as msgs
+from fakeredis._core import ServerFeatures
 from fakeredis._helpers import SimpleError
-from fakeredis._typing import ServerType, VersionType
 from fakeredis.commands_mixins._lua_libraries import LuaLibraryError, lua_libraries, to_lua_string
 from fakeredis.commands_mixins._lua_sandbox import create_lua_runtime
 
@@ -401,16 +401,15 @@ class FunctionsEngine:
     def __init__(
         self,
         lua_module: Any,
-        server_type: ServerType,
-        version: VersionType,
+        features: ServerFeatures,
         log: Callable[..., None],
         cjson_encode: Callable[..., bytes],
         cjson_decode: Callable[..., Any],
         cjson_null: Any,
     ) -> None:
         self._lua_module = lua_module
-        self._server_type = server_type
-        self._version = version
+        self._features = features
+        server_type = features.server_type
         self.libraries: dict[bytes, FunctionLibrary] = {}
         runtime, remove_unsafe_globals = create_lua_runtime(lua_module)
         self.runtime = runtime
@@ -420,7 +419,7 @@ class FunctionsEngine:
         self._caller: Any = None
         self._read_only = False
 
-        major, minor, patch = (tuple(version) + (0, 0, 0))[:3]
+        major, minor, patch = (*features.version, 0, 0, 0)[:3]
         cjson = runtime.table_from(
             {
                 b"encode": self._located(functools.partial(cjson_encode, runtime, self.expected_globals)),
@@ -444,8 +443,9 @@ class FunctionsEngine:
         allowed = runtime.table_from([name.encode() for name in _ALLOWED_GLOBALS])
         api_name = b"server" if server_type == "valkey" else b"redis"
         check_names = server_type != "valkey"
-        replace_duplicates = check_names and version >= (8, 12)
-        self._lua = runtime.execute(_ENGINE_SOURCE, api_name, allowed, api, check_names, replace_duplicates)
+        self._lua = runtime.execute(
+            _ENGINE_SOURCE, api_name, allowed, api, check_names, features.replaces_duplicate_functions
+        )
         remove_unsafe_globals()
         self.expected_globals.update(runtime.globals().keys())
 
@@ -558,7 +558,7 @@ class FunctionsEngine:
             if entry is None:
                 break
             function_name = entry[b"name"]
-            if self._server_type == "valkey":
+            if self._features.server_type == "valkey":
                 # Valkey checks function names once the library has loaded, outside the registration error.
                 if not _VALID_NAME.fullmatch(function_name):
                     raise SimpleError(msgs.VALKEY_FUNCTION_INVALID_NAME_MSG)
@@ -596,6 +596,6 @@ class FunctionsEngine:
         """Say where an uncaught error was raised, as Redis does. Valkey 9 stopped naming the function."""
         if line is None:
             return message
-        if self._server_type == "valkey" and self._version >= (9,):
+        if self._features.function_errors_omit_name:
             return f"{message} script: on @user_function:{line}."
         return f"{message} script: {function_name.decode('utf-8', 'replace')}, on @user_function:{line}."

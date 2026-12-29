@@ -14,6 +14,7 @@ toc_depth: 2
 
 - perf(list): `LPUSH`, `LPOP` and other commands that add or remove items at the head of a list no longer slow down as
   the list grows
+- refactor: what differs between server versions is declared in one module, `ServerFeatures`
 
 ## v2.42.1 - 2026-12-28
 
