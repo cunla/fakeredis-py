@@ -57,7 +57,7 @@ Client (redis-py/valkey-py)
   - `_fakesocket.py` — `FakeSocket`, which mixes every command mixin into `BaseFakeSocket`; `_async.py` — `AsyncFakeSocket`
   - `_resp.py` — RESP2 conversion and reply-type checks; `_notifications.py` — keyspace and subkey notifications
   - `_dragonfly.py` — Dragonfly's dispatch rules (commands refused in scripts/transactions, extra WATCH invalidation)
-- **`commands_mixins/_mixin_base.py`** — `CommandsMixinBase`: the attributes the socket provides to mixins, plus shared helpers (`_scan`, `_ttl`, `_encodefloat`, `_encodeint`, `_key_value_type`)
+- **`commands_mixins/_mixin_base.py`** — `CommandsMixinBase`: the attributes the socket provides to mixins, plus shared helpers (`_scan`, `_ttl`, `_encodefloat`, `_key_value_type`)
 - **`commands_mixins/`** — one file per Redis data type/feature area; all mixed into `FakeSocket`
 - **`stack/`** — optional Redis Stack modules (JSON, TimeSeries, Bloom/Cuckoo filters, TopK, T-Digest, VectorSet); activated when optional deps are present (extras: `json`, `bf`, `probabilistic`, `vectorset`; `lua` enables `EVAL`/`EVALSHA`)
 - **`model/`** — data structure implementations (`ZSet`, `Hash`, `Stream`, `TimeSeries`, etc.)

@@ -60,7 +60,7 @@ class HashCommandsMixin(CommandsMixinBase):
         amount = Int.decode(amount_bytes)
         field_value = Int.decode(key.value.get(field, b"0"), decode_error=msgs.INVALID_HASH_MSG)
         c = field_value + amount
-        key.value.update({field: self._encodeint(c)}, clear_expiration=False)
+        key.value.update({field: Int.encode(c)}, clear_expiration=False)
         key.updated()
         self.add_subkey_event(b"hincrby", key.key, (field,))
         return c

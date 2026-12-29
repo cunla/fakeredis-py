@@ -188,7 +188,7 @@ class PubSubCommandsMixin(CommandsMixinBase):
                 "HELP",
                 "\tPrints this help.",
             ]
-        elif self.features.has_sharded_pubsub:
+        elif self.features.pubsub_help_lists_shard_commands:
             help_strings = [
                 "PUBSUB <subcommand> [<arg> [value] [opt] ...]. Subcommands are:",
                 "CHANNELS [<pattern>]",

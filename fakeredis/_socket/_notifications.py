@@ -117,7 +117,7 @@ class NotificationsMixin(CommandsMixinBase):
                 expired_fields = command_item.value.take_expired_fields()
                 if expired_fields:
                     events.insert(0, (b"hexpired", command_item.key, expired_fields))
-        if not events or not self._server.features.has_subkey_notifications:
+        if not events or not self.features.has_subkey_notifications:
             return
         config_flags = self._server.config.get(b"notify-keyspace-events", b"")
         if b"h" not in config_flags and b"A" not in config_flags:

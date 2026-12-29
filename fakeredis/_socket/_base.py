@@ -12,7 +12,7 @@ import redis
 
 from fakeredis import _msgs as msgs
 from fakeredis._commands import SUPPORTED_COMMANDS, Signature
-from fakeredis._core import CommandItem, FakeServer, ServerFeatures
+from fakeredis._core import CommandItem, FakeServer
 from fakeredis._helpers import QUEUED, NoResponse, PushMessage, SimpleError, SimpleString, decode_command_bytes
 from fakeredis._socket._dragonfly import (
     DRAGONFLY_NO_SCRIPT_COMMANDS,
@@ -21,7 +21,7 @@ from fakeredis._socket._dragonfly import (
 )
 from fakeredis._socket._notifications import NotificationsMixin
 from fakeredis._socket._resp import convert_to_resp2, extract_command, valid_response_type
-from fakeredis._typing import ResponseErrorType, ServerType, VersionType
+from fakeredis._typing import ResponseErrorType, ServerType
 from fakeredis.model import ClientInfo
 
 _file_no_counter = itertools.count(8)
@@ -76,6 +76,7 @@ class BaseFakeSocket(NotificationsMixin):
         info = dict(kwargs.pop("client_info", None) or {})
         super().__init__(*args, **kwargs)
         self._server: FakeServer = server
+        self.features = server.features
         self._fileno = _get_next_file_no()
         self._db_num = db
         self._db = server.dbs[self._db_num]
@@ -120,16 +121,8 @@ class BaseFakeSocket(NotificationsMixin):
         return self._client_info.user
 
     @property
-    def version(self) -> VersionType:
-        return self._server.version
-
-    @property
     def server_type(self) -> ServerType:
         return self._server.server_type
-
-    @property
-    def features(self) -> ServerFeatures:
-        return self._server.features
 
     def put_response(self, msg: Any) -> None:
         """Put a response message into the queue of responses.

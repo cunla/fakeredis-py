@@ -172,7 +172,7 @@ class GeoCommandsMixin(CommandsMixinBase):
         if (store or storedist) and (withcoord or withdist or withhash):
             if self.server_type == "dragonfly":
                 raise SimpleError(GEORADIUS_STORE_WITH_MSG6.format(cmd_name))
-            if not self.features.georadius_store_error_names_both_commands:
+            if not self.features.has_reworded_georadius_store_error:
                 raise SimpleError(GEORADIUS_STORE_WITH_MSG6.format("GEORADIUS"))
             raise SimpleError(GEORADIUS_STORE_WITH_MSG)
         count = count or sys.maxsize
@@ -369,8 +369,8 @@ class GeoCommandsMixin(CommandsMixinBase):
         if not (frommember or fromlonlat):
             raise SimpleError(GEO_SEARCH_FROM_MSG.format(cmd_name))
         if parsed.radius is None and parsed.box is None:
-            by_polygon = self.features.has_geosearch_by_polygon
-            shapes = "BYRADIUS, BYBOX and BYPOLYGON" if by_polygon else "BYRADIUS and BYBOX"
+            lists_polygon = self.features.geosearch_error_lists_polygon
+            shapes = "BYRADIUS, BYBOX and BYPOLYGON" if lists_polygon else "BYRADIUS and BYBOX"
             raise SimpleError(GEO_SEARCH_BY_MSG.format(shapes, cmd_name))
         if parsed.count_any and not parsed.count:
             raise SimpleError(GEO_ANY_REQUIRES_COUNT_MSG)

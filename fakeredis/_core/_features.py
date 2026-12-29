@@ -7,6 +7,7 @@ the features it brings, or give an existing feature the version in which another
 from __future__ import annotations
 
 from functools import cached_property
+from typing import get_args
 
 from fakeredis._typing import ServerType, VersionType
 
@@ -20,6 +21,9 @@ def _since(default: VersionType | None = NEVER, **by_type: VersionType | None) -
     :param default: The first version with the feature, for the server types that are not in `by_type`.
     :param by_type: The first version with the feature for a server type, e.g. `valkey=(9, 1)`.
     """
+    unknown_types = by_type.keys() - set(get_args(ServerType))
+    if unknown_types:
+        raise TypeError(f"Unknown server types: {unknown_types}")
 
     def supported(features: ServerFeatures) -> bool:
         first_version = by_type.get(features.server_type, default)
@@ -42,7 +46,6 @@ class ServerFeatures:
     has_sintercard = _since((7,))
     # Functions, and the read-only variants of EVAL
     has_functions = _since((7,))
-    has_sharded_pubsub = _since((7,))
     has_digest = _since((8, 4))
     has_delex = _since((8, 4), valkey=(9, 2))
     # KiviDB reports redis_version 7.0.15 but ships INCREX and XNACK
@@ -77,6 +80,7 @@ class ServerFeatures:
     has_short_unknown_subcommand_error = _since((7,), dragonfly=NEVER, kividb=ALWAYS)
     # HELP says "Print this help" rather than "Prints", and FUNCTION HELP no longer lists the library description
     has_reworded_help = _since((7, 1))
+    pubsub_help_lists_shard_commands = _since((7,))
 
     # Numbers
     # Adding 0 turns -0.0 into 0.0
@@ -93,8 +97,10 @@ class ServerFeatures:
     has_quoted_expire_error = _since((7,))
 
     # Geo
-    georadius_store_error_names_both_commands = _since((7,))
-    has_geosearch_by_polygon = _since(valkey=(9,))
+    # The error for STORE with a WITH* option says WITHCOORD, rather than WITHCOORDS
+    has_reworded_georadius_store_error = _since((7,))
+    # The error for a missing shape lists BYPOLYGON, which fakeredis does not implement
+    geosearch_error_lists_polygon = _since(valkey=(9,))
     geosearch_error_names_member = _since(valkey=(9,))
 
     # Sorted sets

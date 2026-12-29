@@ -4,6 +4,7 @@ import pytest
 
 from fakeredis import FakeServer
 from fakeredis._core import ServerFeatures
+from fakeredis._core._features import _since
 from fakeredis._typing import ServerType, VersionType
 
 
@@ -40,3 +41,8 @@ def test_feature_by_server_type_and_version(
 def test_server_features_follow_its_type_and_version() -> None:
     assert not FakeServer(version="9.1", server_type="valkey").features.has_xdelex
     assert FakeServer(version="9.2", server_type="valkey").features.has_xdelex
+
+
+def test_misspelled_server_type_is_refused() -> None:
+    with pytest.raises(TypeError, match="valky"):
+        _since((8, 4), valky=(9, 2))

@@ -187,14 +187,11 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         if incr and len(elements) != 2:
             raise SimpleError(msgs.ZADD_INCR_LEN_ERROR_MSG)
         # Parse all scores first, before updating
+        normalize = self.features.normalizes_negative_zero
         items = [
             (
                 (
-                    (
-                        0.0 + Float.decode(elements[j])
-                        if self.features.normalizes_negative_zero
-                        else Float.decode(elements[j])
-                    ),
+                    0.0 + Float.decode(elements[j]) if normalize else Float.decode(elements[j]),
                     elements[j + 1],
                 )
             )

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 import sys
-from abc import ABC, abstractmethod
 from typing import Any, Callable
 
 from fakeredis import _msgs as msgs
@@ -18,7 +17,6 @@ from fakeredis._helpers import (
     casematch,
     fix_range_string,
 )
-from fakeredis._typing import VersionType
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import HyperLogLog
 
@@ -92,17 +90,12 @@ def _lcs(s1: bytes, s2: bytes) -> tuple[int, bytes, list[Any]]:
     return opt[l1][l2], result.encode(), matches
 
 
-class StringCommandsMixin(CommandsMixinBase, ABC):
+class StringCommandsMixin(CommandsMixinBase):
     add_key_event: Callable[[bytes, bytes], None]
-
-    @property
-    @abstractmethod
-    def version(self) -> VersionType:
-        pass
 
     def _incrby(self, key: CommandItem, amount: int) -> int:
         c = Int.decode(key.get(b"0")) + amount
-        key.update(self._encodeint(c))
+        key.update(Int.encode(c))
         return c
 
     @command((Key(bytes), bytes))
@@ -300,7 +293,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
             elif not Int.valid(int(amount)):
                 raise SimpleError(msgs.OVERFLOW_MSG)
 
-        key.update(self._encodefloat(result, True) if float_mode else self._encodeint(result))  # type: ignore[arg-type]
+        key.update(self._encodefloat(result, True) if float_mode else Int.encode(result))  # type: ignore[arg-type]
         if persist:
             key.expireat = None
         elif expire_time is not None and not (enx and key.expireat is not None):
