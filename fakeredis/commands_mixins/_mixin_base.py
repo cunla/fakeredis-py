@@ -165,8 +165,6 @@ class CommandsMixinBase:
             return SimpleString(b"none")
         elif isinstance(key.value, bytes):
             return SimpleString(b"string")
-        elif isinstance(key.value, list):
-            return SimpleString(b"list")
         elif isinstance(key.value, BaseModel):
             return SimpleString(key.value.model_type())
         else:

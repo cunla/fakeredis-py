@@ -12,6 +12,8 @@ import io
 import pickle
 from typing import Any
 
+from ._list import RedisList
+
 _CHECKSUM_LENGTH = 20
 
 # What the pickles of all value types refer to, by module.
@@ -62,6 +64,8 @@ def _without_arguments(cls: Any) -> Any:
 
 
 def dump_value(value: Any) -> bytes:
+    if isinstance(value, RedisList):
+        value = list(value)  # which is what versions before RedisList write and expect
     data = pickle.dumps(value)
     return hashlib.sha1(data).digest() + data
 
@@ -76,6 +80,8 @@ def load_value(payload: bytes) -> Any:
         value = _ValueUnpickler(io.BytesIO(payload[_CHECKSUM_LENGTH:])).load()
     except Exception as exc:  # a malformed pickle can raise about anything
         raise InvalidDumpError(str(exc)) from exc
-    if type(value) not in (bytes, list) and not type(value).__module__.startswith("fakeredis.model."):
+    if type(value) is list:
+        return RedisList(value)
+    if type(value) is not bytes and not type(value).__module__.startswith("fakeredis.model."):
         raise InvalidDumpError(f"{type(value).__name__} is not the type of a value")
     return value

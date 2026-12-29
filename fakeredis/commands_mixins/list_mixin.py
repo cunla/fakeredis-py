@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import functools
+import itertools
 from collections.abc import Sequence
-from typing import Any, Callable, cast
+from typing import Any, cast
 
 from fakeredis import _msgs as msgs
 from fakeredis._command_args_parsing import Int, Timeout, extract_args, parse_mpop_args
@@ -10,25 +11,21 @@ from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
 from fakeredis._helpers import OK, SimpleError, SimpleString, casematch, fix_range
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
+from fakeredis.model import RedisList
 
 
-def _list_pop_count(get_slice: Callable[[int], slice], key: CommandItem, count: int) -> list[bytes] | None:
+def _list_pop_count(key: CommandItem, count: int, from_left: bool) -> list[bytes] | None:
     if not key:
         return None
-    elif type(key.value) is not list:
+    elif type(key.value) is not RedisList:
         raise SimpleError(msgs.WRONGTYPE_MSG)
-    slc = get_slice(count)
-    ret = key.value[slc]
-    del key.value[slc]
+    ret: list[bytes] = key.value.pop_left(count) if from_left else key.value.pop_right(count)
     key.updated()
     return ret
 
 
-def _list_pop(get_slice: Callable[[int], slice], key: CommandItem, *args: bytes) -> bytes | list[bytes] | None:
-    """Implements lpop and rpop.
-
-    `get_slice` must take a count and return a slice expression for the range to pop.
-    """
+def _list_pop(key: CommandItem, args: tuple[bytes, ...], from_left: bool) -> bytes | list[bytes] | None:
+    """Implements lpop and rpop."""
     # This implementation is somewhat contorted to match the odd behaviours described in
     # https://github.com/redis/redis/issues/9680.
     count = 1
@@ -38,7 +35,7 @@ def _list_pop(get_slice: Callable[[int], slice], key: CommandItem, *args: bytes)
         count = Int.decode(args[0], msgs.INDEX_NEGATIVE_ERROR_MSG)
         if count < 0:
             raise SimpleError(msgs.INDEX_NEGATIVE_ERROR_MSG)
-    ret = _list_pop_count(get_slice, key, count)
+    ret = _list_pop_count(key, count, from_left)
     if ret and not args:
         return ret[0]
     return ret
@@ -94,80 +91,75 @@ def _lmovem(
 
     A missing, empty or (EXACTLY) too short source moves nothing, and is checked before the destination's type.
     """
-    if src.value is not None and not isinstance(src.value, list):
+    if src.value is not None and not isinstance(src.value, RedisList):
         if first_pass:
             raise SimpleError(msgs.WRONGTYPE_MSG)
         return None
     src_len = len(src.value) if src.value else 0
     if src_len < (count if exactly else 1):
         return None
-    if dst.value is not None and not isinstance(dst.value, list):
+    if dst.value is not None and not isinstance(dst.value, RedisList):
         raise SimpleError(msgs.WRONGTYPE_MSG)
     n = min(count, src_len)
-    source: list[bytes] = cast(list[bytes], src.value)
-    if from_left:
-        popped = source[:n]
-        del source[:n]
-    else:
-        popped = source[: -n - 1 : -1]
-        del source[-n:]
+    source = cast(RedisList, src.value)
+    popped = source.pop_left(n) if from_left else source.pop_right(n)
     # One by one, each element lands beyond the previous one, so a head push reverses the popped order. In bulk, the
     # block keeps the elements' relative order in the source, which is the reverse of the order they were popped
     # from the tail.
     moved = popped[::-1] if (to_left if one_by_one else not from_left) else popped
-    target = dst.value if dst.value is not None else []  # the source itself when both name the same key
+    target = dst.value if dst.value is not None else RedisList()  # the source itself when both name the same key
     if to_left:
-        target[0:0] = moved
+        target.push_left(reversed(moved))
     else:
-        target.extend(moved)
+        target.push_right(moved)
     src.updated()
     dst.update(target)
     return moved
 
 
 class ListCommandsMixin(CommandsMixinBase):
-    def _bpop_pass(self, keys: list[bytes], op: Callable[[list[bytes]], bytes], first_pass: bool) -> list[bytes] | None:
+    def _bpop_pass(self, keys: list[bytes], from_left: bool, first_pass: bool) -> list[bytes] | None:
         for key in keys:
-            item = CommandItem(key, self._db, item=self._db.get(key), default=[])
-            if not isinstance(item.value, list):
+            item = CommandItem(key, self._db, item=self._db.get(key), default=RedisList())
+            if not isinstance(item.value, RedisList):
                 if first_pass:
                     raise SimpleError(msgs.WRONGTYPE_MSG)
                 else:
                     continue
             if item.value:
-                ret = op(item.value)
+                ret = (item.value.pop_left(1) if from_left else item.value.pop_right(1))[0]
                 item.updated()
                 item.writeback()
                 return [key, ret]
         return None
 
-    def _bpop(self, args: Any, op: Callable[[list[bytes]], bytes]) -> Any:
+    def _bpop(self, args: Any, from_left: bool) -> Any:
         keys = args[:-1]
         timeout = Timeout.decode(args[-1])
-        return self._blocking(timeout, functools.partial(self._bpop_pass, keys, op), self._empty_blocking_reply)
+        return self._blocking(timeout, functools.partial(self._bpop_pass, keys, from_left), self._empty_blocking_reply)
 
     @command((bytes, bytes), (bytes,), flags=msgs.FLAG_NO_SCRIPT)
     def blpop(self, *args: bytes) -> Any:
-        return self._bpop(args, lambda lst: lst.pop(0))
+        return self._bpop(args, from_left=True)
 
     @command((bytes, bytes), (bytes,), flags=msgs.FLAG_NO_SCRIPT)
     def brpop(self, *args: bytes) -> Any:
-        return self._bpop(args, lambda lst: lst.pop())
+        return self._bpop(args, from_left=False)
 
     def _brpoplpush_pass(self, source: bytes, destination: bytes, first_pass: bool) -> Any:
-        src = CommandItem(source, self._db, item=self._db.get(source), default=[])
-        if not isinstance(src.value, list):
+        src = CommandItem(source, self._db, item=self._db.get(source), default=RedisList())
+        if not isinstance(src.value, RedisList):
             if first_pass:
                 raise SimpleError(msgs.WRONGTYPE_MSG)
             else:
                 return None
         if not src.value:
             return None  # Empty list
-        dst = CommandItem(destination, self._db, item=self._db.get(destination), default=[])
-        if not isinstance(dst.value, list):
+        dst = CommandItem(destination, self._db, item=self._db.get(destination), default=RedisList())
+        if not isinstance(dst.value, RedisList):
             raise SimpleError(msgs.WRONGTYPE_MSG)
-        el = src.value.pop()
-        dst.value.insert(0, el)
+        el = src.value.pop_right(1)[0]
+        dst.value.push_left([el])
         src.updated()
         src.writeback()
         if destination != source:
@@ -180,14 +172,14 @@ class ListCommandsMixin(CommandsMixinBase):
     def brpoplpush(self, source: bytes, destination: bytes, timeout: float) -> Any:
         return self._blocking(timeout, functools.partial(self._brpoplpush_pass, source, destination))
 
-    @command((Key(list, None), Int))
+    @command((Key(RedisList, None), Int))
     def lindex(self, key: CommandItem, index: int) -> Any:
         try:
             return key.value[index]
         except IndexError:
             return None
 
-    @command((Key(list), bytes, bytes, bytes))
+    @command((Key(RedisList), bytes, bytes, bytes))
     def linsert(self, key: CommandItem, where: bytes, pivot: bytes, value: bytes) -> int:
         if not casematch(where, b"before") and not casematch(where, b"after"):
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
@@ -204,7 +196,7 @@ class ListCommandsMixin(CommandsMixinBase):
             key.updated()
             return len(key.value)
 
-    @command((Key(list),))
+    @command((Key(RedisList),))
     def llen(self, key: CommandItem) -> int:
         return len(key.value)
 
@@ -225,11 +217,11 @@ class ListCommandsMixin(CommandsMixinBase):
         self.lpush(second_list, el) if casematch(dst, b"LEFT") else self.rpush(second_list, el)
         return el
 
-    @command((Key(list, None), Key(list), SimpleString, SimpleString))
+    @command((Key(RedisList, None), Key(RedisList), SimpleString, SimpleString))
     def lmove(self, first_list: CommandItem, second_list: CommandItem, src: bytes, dst: bytes) -> Any:
         return self._lmove(first_list, second_list, src, dst, False)
 
-    @command((Key(list, None), Key(list), SimpleString, SimpleString, Timeout))
+    @command((Key(RedisList, None), Key(RedisList), SimpleString, SimpleString, Timeout))
     def blmove(
         self,
         first_list: CommandItem,
@@ -285,17 +277,12 @@ class ListCommandsMixin(CommandsMixinBase):
 
     @command(fixed=(Key(),), repeat=(bytes,))
     def lpop(self, key: CommandItem, *args: bytes) -> bytes | list[bytes] | None:
-        return _list_pop(lambda count: slice(None, count), key, *args)
+        return _list_pop(key, args, from_left=True)
 
     def _lmpop(self, keys: Sequence[bytes], count: int, direction_left: bool, first_pass: bool) -> list[Any] | None:
-        if direction_left:
-            op = lambda count: slice(None, count)
-        else:
-            op = lambda count: slice(None, -count - 1, -1)
-
         for key in keys:
-            item = CommandItem(key, self._db, item=self._db.get(key), default=[])
-            res = _list_pop_count(op, item, count)
+            item = CommandItem(key, self._db, item=self._db.get(key), default=RedisList())
+            res = _list_pop_count(item, count, direction_left)
             if res:
                 return [key, res]
             # Dragonfly allows COUNT 0, which names the first existing key but pops nothing.
@@ -316,25 +303,24 @@ class ListCommandsMixin(CommandsMixinBase):
             functools.partial(self._lmpop, keys, count, left),
         )
 
-    @command((Key(list), bytes), (bytes,))
+    @command((Key(RedisList), bytes), (bytes,))
     def lpush(self, key: CommandItem, *values: bytes) -> int:
-        for value in values:
-            key.value.insert(0, value)
+        key.value.push_left(values)
         key.updated()
         return len(key.value)
 
-    @command((Key(list), bytes), (bytes,))
+    @command((Key(RedisList), bytes), (bytes,))
     def lpushx(self, key: CommandItem, *values: bytes) -> Any:
         if not key:
             return 0
         return self.lpush(key, *values)
 
-    @command((Key(list), Int, Int))
+    @command((Key(RedisList), Int, Int))
     def lrange(self, key: CommandItem, start: int, stop: int) -> Any:
         start, stop = fix_range(start, stop, len(key.value))
         return key.value[start:stop]
 
-    @command((Key(list), Int, bytes))
+    @command((Key(RedisList), Int, bytes))
     def lrem(self, key: CommandItem, count: int, value: bytes) -> int:
         a_list = key.value
         found = []
@@ -354,7 +340,7 @@ class ListCommandsMixin(CommandsMixinBase):
             key.updated()
         return len(indices_to_remove)
 
-    @command((Key(list), bytes, bytes))
+    @command((Key(RedisList), bytes, bytes))
     def lset(self, key: CommandItem, index: bytes, value: bytes) -> SimpleString:
         if not key:
             raise SimpleError(msgs.NO_KEY_MSG)
@@ -366,40 +352,39 @@ class ListCommandsMixin(CommandsMixinBase):
             raise SimpleError(msgs.INDEX_ERROR_MSG)
         return OK
 
-    @command((Key(list), Int, Int))
+    @command((Key(RedisList), Int, Int))
     def ltrim(self, key: CommandItem, start: int, stop: int) -> SimpleString:
         if key:
             end: int | None = None if stop == -1 else stop + 1
             new_value = key.value[start:end]
             # Redis signals the key as modified even for a no-op trim (see test_watch_when_ltrim_does_not_change_value),
             # so always update.
-            key.update(new_value)
+            key.update(RedisList(new_value))
         return OK
 
     @command(fixed=(Key(),), repeat=(bytes,))
     def rpop(self, key: CommandItem, *args: bytes) -> bytes | list[bytes] | None:
-        return _list_pop(lambda count: slice(None, -count - 1, -1), key, *args)
+        return _list_pop(key, args, from_left=False)
 
-    @command((Key(list, None), Key(list)))
+    @command((Key(RedisList, None), Key(RedisList)))
     def rpoplpush(self, src: CommandItem, dst: CommandItem) -> Any:
         el = self.rpop(src)
         self.lpush(dst, el)
         return el
 
-    @command((Key(list), bytes), (bytes,))
+    @command((Key(RedisList), bytes), (bytes,))
     def rpush(self, key: CommandItem, *values: bytes) -> int:
-        for value in values:
-            key.value.append(value)
+        key.value.push_right(values)
         key.updated()
         return len(key.value)
 
-    @command((Key(list), bytes), (bytes,))
+    @command((Key(RedisList), bytes), (bytes,))
     def rpushx(self, key: CommandItem, *values: bytes) -> Any:
         if not key:
             return 0
         return self.rpush(key, *values)
 
-    @command(fixed=(Key(list), bytes), repeat=(bytes,))
+    @command(fixed=(Key(RedisList), bytes), repeat=(bytes,))
     def lpos(self, key: CommandItem, elem: bytes, *args: bytes) -> None | int | list[int]:
         (rank, count, maxlen), _ = extract_args(
             args,
@@ -419,20 +404,19 @@ class ListCommandsMixin(CommandsMixinBase):
         if maxlen is not None and maxlen < 0:
             raise SimpleError(msgs.INVALID_INT_MSG if is_dragonfly else msgs.LPOS_MAXLEN_NEGATIVE_MSG)
         rank = rank or 1
-        ind, direction = (0, 1) if rank > 0 else (len(key.value) - 1, -1)
+        size = len(key.value)
+        candidates = enumerate(key.value) if rank > 0 else zip(range(size - 1, -1, -1), reversed(key.value))
         rank = abs(rank)
-        parse_count = len(key.value) if count == 0 else (count or 1)
-        maxlen = maxlen or len(key.value)
+        parse_count = size if count == 0 else (count or 1)
         res: list[int] = []
-        comparisons = 0
-        while 0 <= ind <= len(key.value) - 1 and len(res) < parse_count and comparisons < maxlen:
-            comparisons += 1
-            if key.value[ind] == elem:
+        for ind, value in itertools.islice(candidates, min(maxlen or size, size)):
+            if value == elem:
                 if rank > 1:
                     rank -= 1
-                else:
-                    res.append(ind)
-            ind += direction
+                    continue
+                res.append(ind)
+                if len(res) >= parse_count:
+                    break
         if len(res) == 0 and count is None:
             return None
         if len(res) == 1 and count is None:

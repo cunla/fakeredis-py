@@ -229,11 +229,12 @@ hiredis installed. The table shows the run without.
 | `LRANGE` (10 items)                    |      29.2 |             24.6 |  62.2 |            37.5 |   62.6 |             38.6 |
 | `LRANGE 0 9` (100,000 items)           |      29.2 |             24.7 |  62.2 |            37.3 |   62.5 |             38.2 |
 | `LINDEX` in the middle (100,000 items) |      26.4 |             21.7 |  36.9 |            36.3 |   37.1 |             37.0 |
-| `LPUSH` + `LPOP` (100,000 items)       |      85.2 |             74.6 |  71.5 |            72.0 |   71.6 |             72.6 |
+| `LPUSH` + `LPOP` (100,000 items)       |      53.3 |             43.9 |  71.5 |            72.0 |   71.6 |             72.6 |
 | `LRANGE 0 -1`, all 100,000 items       |    8.48ms |           8.41ms | 257ms |          5.42ms |  256ms |           4.58ms |
 
-fakeredis keeps a list in a Python list, so adding or removing an item at the head moves every other item:
-`LPUSH` + `LPOP` on 100,000 items takes 85 µs, against 52 µs for `RPUSH` + `LPOP` on a short list.
+fakeredis takes the same time to add or remove an item at either end of a list, however long the list is. In 2.42.1 and
+earlier the time at the head grew with the list: `LPUSH` + `LPOP` on 100,000 items took 85 µs. The fakeredis figures of
+that row were measured again on 2026-12-29, after the change.
 
 ### Bitmap
 

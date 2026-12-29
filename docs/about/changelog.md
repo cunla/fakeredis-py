@@ -8,6 +8,13 @@ toc_depth: 2
 ---
 
 
+## v2.42.2
+
+### 🧰 Maintenance
+
+- perf(list): `LPUSH`, `LPOP` and other commands that add or remove items at the head of a list no longer slow down as
+  the list grows
+
 ## v2.42.1 - 2026-12-28
 
 ### 🚀 Features

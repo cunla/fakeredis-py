@@ -951,3 +951,34 @@ def test_blmovem_in_transaction_does_not_block(r: ClientType):
     p.execute_command("BLMOVEM", "src", "dst", "LEFT", "LEFT", 0, "EXACTLY", 5, "BULK")
     p.execute_command("BLMOVEM", "src", "dst", "LEFT", "LEFT", 0, "COUNT", 5, "BULK")
     assert p.execute() == [2, None, [b"1", b"2"]]
+
+
+def test_list_changed_at_both_ends(r: ClientType):
+    """Whichever end elements came in by, every command sees one list."""
+    r.rpush("l", "d", "e", "f")
+    r.lpush("l", "c", "b", "a")
+    assert r.lrange("l", 0, -1) == [b"a", b"b", b"c", b"d", b"e", b"f"]
+    assert r.lrange("l", 1, 4) == [b"b", b"c", b"d", b"e"]
+    assert [r.lindex("l", i) for i in (0, 3, 6, -1, -6, -7)] == [b"a", b"d", None, b"f", b"a", None]
+    assert r.lpop("l", 4) == [b"a", b"b", b"c", b"d"]
+    r.lpush("l", "d", "c", "b", "a")
+    assert r.rpop("l", 4) == [b"f", b"e", b"d", b"c"]
+    r.rpush("l", "a", "b")
+    r.lpush("l", "b")
+    assert r.lrange("l", 0, -1) == [b"b", b"a", b"b", b"a", b"b"]
+    assert r.lpos("l", "b", count=0) == [0, 2, 4]
+    assert r.lpos("l", "b", rank=-2) == 2
+    assert r.lpos("l", "a", rank=-1, count=0, maxlen=3) == [3]
+    assert r.lrem("l", -2, "b") == 2
+    assert r.linsert("l", "AFTER", "a", "x") == 4
+    assert r.lset("l", -1, "z")
+    assert r.lrange("l", 0, -1) == [b"b", b"a", b"x", b"z"]
+    assert r.ltrim("l", 1, 2)
+    assert r.sort("l", alpha=True, desc=True, store="sorted") == 2
+    assert r.type("sorted") == b"list"
+    assert r.lpush("sorted", "y") == 3
+    assert r.lrange("sorted", 0, -1) == [b"y", b"x", b"a"]
+    assert r.copy("sorted", "copied") == 1
+    assert r.rpoplpush("copied", "copied") == b"a"
+    assert r.lrange("copied", 0, -1) == [b"a", b"y", b"x"]
+    assert r.lrange("sorted", 0, -1) == [b"y", b"x", b"a"]

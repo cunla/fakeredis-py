@@ -14,6 +14,7 @@ from fakeredis.model import (
     ExpiringMembersSet,
     Hash,
     InvalidDumpError,
+    RedisList,
     ZSet,
     dump_value,
     has_valid_checksum,
@@ -301,7 +302,7 @@ class GenericCommandsMixin(CommandsMixinBase):
         return self._sort(key, args, allow_store=False)
 
     def _sort(self, key: CommandItem, args: tuple[bytes, ...], allow_store: bool) -> int | list[Any]:
-        if key.value is not None and not isinstance(key.value, (ExpiringMembersSet, list, ZSet)):
+        if key.value is not None and not isinstance(key.value, (ExpiringMembersSet, RedisList, ZSet)):
             raise SimpleError(msgs.WRONGTYPE_MSG)
         ((_asc, desc, alpha, store, sortby, (limit_start, limit_count)), left_args) = extract_args(
             args,
@@ -366,10 +367,10 @@ class GenericCommandsMixin(CommandsMixinBase):
             items.sort(key=sort_func, reverse=desc)
         # A `BY` pattern with no `*` means "don't sort": keep natural order (insertion order for lists, score order for
         # zsets) and only reverse when DESC is given. Dragonfly ignores DESC in this case.
-        elif desc and isinstance(key.value, (list, ZSet)) and self.server_type != "dragonfly":
+        elif desc and isinstance(key.value, (RedisList, ZSet)) and self.server_type != "dragonfly":
             items.reverse()
 
-        out = []
+        out: list[Any] = []
         # Dragonfly reports an unresolvable GET pattern as an empty string rather than nil.
         empty_get = store is not None or self.server_type == "dragonfly"
         for row in items[start:end]:
@@ -380,7 +381,7 @@ class GenericCommandsMixin(CommandsMixinBase):
                 out.append(v)
         if store is not None:
             item = CommandItem(store, self._db, item=self._db.get(store))
-            item.value = out
+            item.value = RedisList(out)
             item.writeback()
             return len(out)
         else:

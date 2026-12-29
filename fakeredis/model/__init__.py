@@ -15,6 +15,7 @@ from ._expiring_members_set import ExpiringMembersSet
 from ._hash import Hash
 from ._hyperloglog import HyperLogLog
 from ._json import JSONDocument
+from ._list import RedisList
 from ._stream import StreamEntryKey, StreamGroup, StreamRangeTest, XStream
 from ._tdigest import TDigest
 from ._timeseries_model import AGGREGATORS, TimeSeries, TimeSeriesRule
@@ -36,6 +37,7 @@ __all__ = [
     "HyperLogLog",
     "InvalidDumpError",
     "JSONDocument",
+    "RedisList",
     "StreamEntryKey",
     "StreamGroup",
     "StreamRangeTest",
