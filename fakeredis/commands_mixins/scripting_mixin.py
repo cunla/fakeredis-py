@@ -25,8 +25,8 @@ from fakeredis._helpers import (
 from fakeredis.model import is_write_command
 
 from .. import _msgs as msgs
-from .._core import FakeServer
-from .._typing import ServerType, VersionType
+from .._core import FakeServer, ServerFeatures
+from .._typing import ServerType
 from ._lua_functions import FunctionsEngine, _lua_error_text, _sha1hex
 from ._lua_libraries import LuaLibraryError, lua_libraries
 from ._lua_sandbox import create_lua_runtime, is_compiled
@@ -444,13 +444,13 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             error_msg = ex.value
             if isinstance(ex, LuaLibraryError):
                 error_msg = error_msg[len("ERR ") :]
-                if self.server_type != "dragonfly" and self.version >= (7,):
+                if self.features.locates_script_errors:
                     error_msg = self._script_error_with_location(error_msg, sha1, ex.line)
                 elif self.server_type != "dragonfly":
                     error_msg = msgs.SCRIPT_ERROR_MSG.format(sha1.decode(), error_msg)
             elif error_msg == msgs.LUA_COMMAND_ARG_MSG:
-                error_msg = _get_lua_bad_command_arg_msg(self._server.server_type, self.version)
-            elif self.version < (7,):
+                error_msg = _get_lua_bad_command_arg_msg(self.features)
+            elif not self.features.returns_command_errors_unwrapped:
                 error_msg = msgs.SCRIPT_ERROR_MSG.format(sha1.decode(), error_msg)
             if self.server_type == "dragonfly":
                 error_msg = msgs.DRAGONFLY_SCRIPT_ERROR_MSG.format(sha1.decode(), error_msg)
@@ -462,7 +462,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
                 message, line, reason = missing_global.group(0, 1, 2)
                 if self.server_type == "kividb":
                     raise SimpleError(f"ERR {reason}")
-                if self.server_type != "dragonfly" and self.version >= (7,):
+                if self.features.locates_script_errors:
                     raise SimpleError(self._script_error_with_location(message, sha1, line))
             if self.server_type == "dragonfly":
                 raise SimpleError(msgs.DRAGONFLY_SCRIPT_ERROR_MSG.format(sha1.decode(), message))
@@ -480,8 +480,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
 
     def _script_error_with_location(self, message: str, sha1: bytes, line: str | int) -> str:
         """An error as Redis 7 and Valkey report it, with the script and the line it comes from."""
-        # Valkey 9.1 dropped the SHA1, but not the word before it
-        script = "" if self.server_type == "valkey" and self.version >= (9, 1) else f"{sha1.decode()}, "
+        script = "" if self.features.script_errors_omit_sha else f"{sha1.decode()}, "
         return f"ERR {message} script: {script}on @user_script:{line}."
 
     def _check_numkeys(self, numkeys: int, keys_and_args: tuple[bytes, ...]) -> None:
@@ -533,7 +532,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
 
     @command(name="SCRIPT EXISTS", fixed=(), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
     def script_exists(self, *args: bytes) -> list[int]:
-        if self.version >= (7,) and len(args) == 0:
+        if self.features.script_exists_requires_sha and len(args) == 0:
             raise SimpleError(msgs.WRONG_ARGS_MSG7)
         return [int(sha1 in self._server.script_cache) for sha1 in args]
 
@@ -575,7 +574,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
             "LOAD <script>",
             "    Load a script into the scripts cache without executing it.",
             "HELP",
-            ("    Prints this help." if self.version < (7, 1) else "    Print this help."),
+            ("    Print this help." if self.features.has_reworded_help else "    Prints this help."),
         ]
 
         return [s.encode() for s in help_strings]
@@ -585,8 +584,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
         if getattr(s, "_lua_functions", None) is None:
             s._lua_functions = FunctionsEngine(
                 LUA_MODULE,
-                s.server_type,
-                s.version,
+                s.features,
                 _lua_redis_log,
                 _lua_cjson_encode,
                 _lua_cjson_decode,
@@ -597,7 +595,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
 
     def _require_version_7(self, command_name: str) -> None:
         """Functions and the read-only variants of EVAL arrived in Redis 7."""
-        if self.version < (7,):
+        if not self.features.has_functions:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format(command_name))
 
     def _function_redis_call(self, lua_runtime: Any, read_only: bool, *args: Any) -> Any:
@@ -764,7 +762,7 @@ class ScriptingCommandsMixin(CommandsMixinBase):
     def function_help(self) -> list[bytes]:
         self._require_version_7("function")
         # Redis 7.0 still listed the library description it had dropped, and still said "Prints".
-        before_7_1 = self.version < (7, 1)
+        before_7_1 = not self.features.has_reworded_help
         help_strings = [
             "FUNCTION <subcommand> [<arg> [value] [opt] ...]. Subcommands are:",
             "LOAD [REPLACE] <FUNCTION CODE>",
@@ -958,10 +956,7 @@ def _lua_cjson_decode(lua_runtime: Any, expected_globals: set[Any], json_str: st
     return json_obj
 
 
-def _get_lua_bad_command_arg_msg(server_type: ServerType, server_version: VersionType) -> str:
-    if server_type == "valkey":
+def _get_lua_bad_command_arg_msg(features: ServerFeatures) -> str:
+    if features.server_type == "valkey":
         return msgs.VALKEY_LUA_COMMAND_ARG_MSG
-    # Dragonfly kept the pre-7 wording, which names `redis()` rather than "redis lib".
-    if server_type == "dragonfly" or server_version < (7,):
-        return msgs.LUA_COMMAND_ARG_MSG6
-    return msgs.LUA_COMMAND_ARG_MSG
+    return msgs.LUA_COMMAND_ARG_MSG if features.lua_argument_error_names_lib else msgs.LUA_COMMAND_ARG_MSG6

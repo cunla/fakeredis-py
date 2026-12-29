@@ -188,7 +188,7 @@ class PubSubCommandsMixin(CommandsMixinBase):
                 "HELP",
                 "\tPrints this help.",
             ]
-        elif self.version >= (7,):
+        elif self.features.has_sharded_pubsub:
             help_strings = [
                 "PUBSUB <subcommand> [<arg> [value] [opt] ...]. Subcommands are:",
                 "CHANNELS [<pattern>]",
@@ -203,7 +203,7 @@ class PubSubCommandsMixin(CommandsMixinBase):
                 "SHARDNUMSUB [<shardchannel> ...]",
                 "    Return the number of subscribers for the specified shard level channel(s)",
                 "HELP",
-                ("    Prints this help." if self.version < (7, 1) else "    Print this help."),
+                ("    Print this help." if self.features.has_reworded_help else "    Prints this help."),
             ]
         else:
             help_strings = [

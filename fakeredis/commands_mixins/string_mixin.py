@@ -146,7 +146,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
 
     @command(name="DELEX", fixed=(Key(),), repeat=(bytes,), server_types=("redis", "valkey"))
     def delex(self, key: CommandItem, *args: bytes) -> int:
-        if self.version < ((9, 2) if self.server_type == "valkey" else (8, 4)):
+        if not self.features.has_delex:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("DELEX"))
         if self.server_type == "valkey":
             return self._valkey_delex(key, *args)
@@ -175,7 +175,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
 
     @command(name="DIGEST", fixed=(Key(bytes),), server_types=("redis",))
     def digest(self, key: CommandItem) -> bytes | None:
-        if self.version < (8, 4):
+        if not self.features.has_digest:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("DIGEST"))
         if key.value is None:
             return None
@@ -234,9 +234,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
 
     @command(name="INCREX", fixed=(Key(bytes),), repeat=(bytes,), server_types=("redis", "valkey", "kividb"))
     def increx(self, key: CommandItem, *args: bytes) -> list[Any]:
-        # KiviDB reports redis_version 7.0.15 but ships INCREX, so its support is keyed off the
-        # server type rather than the version it claims.
-        if self.server_type != "kividb" and self.version < ((9, 2) if self.server_type == "valkey" else (8, 8)):
+        if not self.features.has_increx:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("INCREX"))
         (byfloat, byint, saturate, lbound, ubound, ex, px, exat, pxat, persist, enx, nx, xx), _ = extract_args(
             args,
@@ -365,8 +363,7 @@ class StringCommandsMixin(CommandsMixinBase, ABC):
 
         if (xx and nx) or (sum(x is not None for x in [ex, px, exat, pxat]) + keepttl > 1):
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-        if nx and get and self.version < (7,):
-            # The command docs say this is allowed from Redis 7.0.
+        if nx and get and not self.features.set_takes_nx_with_get:
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
 
         old_value = None

@@ -101,8 +101,7 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
             raise SimpleError(msgs.BAD_SUBCOMMAND_MSG.format("TS.ADD"))
         labels = dict(zip(left_args[1::2], left_args[2::2])) if len(left_args) > 0 else {}
 
-        if duplicate_policy is None and self.version >= (8,):
-            # In Redis 8.0, the default duplicate policy is BLOCK
+        if duplicate_policy is None and self.features.ts_blocks_duplicates_by_default:
             duplicate_policy = b"block"
         res = TimeSeries(
             name=name,
@@ -273,7 +272,7 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
         except ValueError:
             msg = (
                 msgs.TIMESERIES_TIMESTAMP_LOWER_THAN_MAX_V7
-                if self.version >= (7,)
+                if self.features.has_reworded_ts_timestamp_error
                 else msgs.TIMESERIES_TIMESTAMP_LOWER_THAN_MAX_V6
             )
             raise SimpleError(msg)
@@ -362,7 +361,7 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
         aggregators: list[bytes] = aggregator.lower().split(b",")
         if any(agg not in AGGREGATORS for agg in aggregators):
             raise SimpleError(msgs.TIMESERIES_BAD_AGGREGATION_TYPE)
-        if len(aggregators) > 1 and (self.version < (8, 8) or self.server_type != "redis"):
+        if len(aggregators) > 1 and not self.features.ts_range_takes_several_aggregators:
             raise SimpleError(msgs.TIMESERIES_BAD_AGGREGATION_TYPE)
         aggregated = [
             ts.aggregate(

@@ -157,9 +157,8 @@ class StreamsCommandsMixin(CommandsMixinBase):
     def _parse_add_trim_args(self, args: tuple[bytes, ...], xadd: bool) -> _AddTrimArgs:
         """Parse the options XADD and XTRIM share, in any order, and for XADD the entry ID that ends them."""
         opts = _AddTrimArgs()
-        # Consumer group reference policies and idempotent producers are Redis-only, from 8.2 and 8.6 respectively.
-        ref_policies = self.server_type == "redis" and self.version >= (8, 2)
-        idmp = self.server_type == "redis" and self.version >= (8, 6)
+        ref_policies = self.features.has_stream_ref_policies
+        idmp = self.features.has_idempotent_xadd
         ref_policy_given = limit_given = False
         i = 0
         while i < len(args):
@@ -207,8 +206,10 @@ class StreamsCommandsMixin(CommandsMixinBase):
                 opts.idmp_pid, opts.idmp_iid = args[i + 1], args[i + 2]
                 i += 2
             elif xadd:
-                # Anything else is the entry ID; `ms-*` arrived in Redis 7.
-                opts.entry_id, opts.seq_given = StreamEntryKey.parse_xadd_id(opt, allow_seq_star=self.version >= (7,))
+                # Anything else is the entry ID
+                opts.entry_id, opts.seq_given = StreamEntryKey.parse_xadd_id(
+                    opt, allow_seq_star=self.features.xadd_generates_sequence
+                )
                 if opts.idmp_pid is not None:
                     raise SimpleError(msgs.XADD_IDMP_EXPLICIT_ID_MSG)
                 break
@@ -234,9 +235,7 @@ class StreamsCommandsMixin(CommandsMixinBase):
         if self.server_type == "kividb":
             # KiviDB trims exactly, `~` or not, and takes no notice of LIMIT.
             return stream.trim(opts.maxlen, opts.minid, ref_policy=opts.ref_policy)
-        if opts.approx and opts.ref_policy != b"KEEPREF" and self.version < (8, 6):
-            # Before Redis 8.6, approximate trimming stopped short of any node it could not drop whole, which only
-            # KEEPREF ever does.
+        if opts.approx and opts.ref_policy != b"KEEPREF" and not self.features.approx_trim_follows_ref_policy:
             return 0
         return stream.trim(opts.maxlen, opts.minid, opts.approx, opts.limit, opts.ref_policy)
 
@@ -301,7 +300,7 @@ class StreamsCommandsMixin(CommandsMixinBase):
 
     def _stream_read_caps_args(self) -> tuple[str, ...]:
         """The XREAD/XREADGROUP options capping the whole reply, which redis 8.10 added."""
-        return ("+maxcount", "+maxsize") if self.server_type == "redis" and self.version >= (8, 10) else ()
+        return ("+maxcount", "+maxsize") if self.features.has_stream_read_caps else ()
 
     @staticmethod
     def _stream_read_caps(
@@ -345,7 +344,7 @@ class StreamsCommandsMixin(CommandsMixinBase):
                     msgs.XREADGROUP_KEY_OR_GROUP_NOT_FOUND_MSG.format(left_args[i].decode(), group_name.decode())
                 )
             if left_args[i + num_streams] == b"+":
-                known = self._reads_last_entry_by_plus() and self.server_type != "kividb"
+                known = self.features.xread_takes_plus and self.server_type != "kividb"
                 raise SimpleError(XREADGROUP_PLUS_ID_MSG if known else msgs.XADD_INVALID_ID)
             group_params.append((group, left_args[i], left_args[i + num_streams]))
         read = functools.partial(
@@ -467,20 +466,9 @@ class StreamsCommandsMixin(CommandsMixinBase):
         return None if entries_read == -1 else entries_read
 
     def _clamp_entries_read(self, stream: XStream, entries_read: int | None) -> int | None:
-        # Since 8.2.3 redis caps ENTRIESREAD at the number of entries the stream has ever taken in.
-        if entries_read is not None and self.server_type == "redis" and self.version >= (8, 2, 3):
+        if entries_read is not None and self.features.clamps_entries_read:
             return min(entries_read, stream.entries_added)
         return entries_read
-
-    @property
-    def _trim_aware_lag(self) -> bool:
-        """Whether XINFO works out a group's lag with the shortcuts Redis 7.4 and Valkey 9.1.4 added.
-
-        See `StreamGroup.lag`.
-        """
-        return (self.server_type == "redis" and self.version >= (7, 4)) or (
-            self.server_type == "valkey" and self.version >= (9, 1, 4)
-        )
 
     @command(name="XGROUP DESTROY", fixed=(Key(XStream), bytes), repeat=(), flags=msgs.FLAG_DO_NOT_CREATE)
     def xgroup_destroy(self, key: CommandItem, group_name: bytes) -> int:
@@ -511,7 +499,7 @@ class StreamsCommandsMixin(CommandsMixinBase):
     def xinfo_groups(self, key: CommandItem) -> list[dict[bytes, Any]]:
         if key.value is None:
             raise SimpleError(msgs.NO_KEY_MSG)
-        res: list[dict[bytes, Any]] = key.value.groups_info(self._trim_aware_lag)
+        res: list[dict[bytes, Any]] = key.value.groups_info(self.features.has_trim_aware_lag)
         if self.server_type == "dragonfly":
             # Dragonfly uses -1 as its "lag unknown" sentinel and reports it as nil.
             for group in res:
@@ -524,7 +512,7 @@ class StreamsCommandsMixin(CommandsMixinBase):
         (full,), _ = extract_args(args, ("full",))
         if key.value is None:
             raise SimpleError(msgs.NO_KEY_MSG)
-        res: list[bytes] = key.value.stream_info(full, self._trim_aware_lag)
+        res: list[bytes] = key.value.stream_info(full, self.features.has_trim_aware_lag)
         if self.server_type == "dragonfly" and self._client_info.protocol_version == 3:
             # An empty stream's first/last entry is a null array on dragonfly, where redis sends nil; under RESP3 a
             # client reads that back as an empty array.
@@ -598,14 +586,14 @@ class StreamsCommandsMixin(CommandsMixinBase):
             next_key.encode() if next_key is not None else b"0-0",
             [msg.encode() for msg in msgs_claimed] if justid else [stream.format_record(msg) for msg in msgs_claimed],
         ]
-        if self.version >= (7,):
+        if self.features.xautoclaim_lists_deleted_ids:
             res.append([msg.encode() for msg in msgs_removed])
         return res
 
     @command(name="XDELEX", fixed=(Key(XStream),), repeat=(bytes,), server_types=("redis", "valkey", "kividb"))
     def xdelex(self, key: CommandItem, *args: bytes) -> list[int]:
         """XDELEX key [KEEPREF | DELREF | ACKED] IDS numids id [id ...]"""
-        if self.server_type == "valkey" and self.version < (9, 2):
+        if not self.features.has_xdelex:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("XDELEX"))
         mode, ids = self._parse_xdelex_args(args, "XDELEX")
         if key.value is None:
@@ -619,7 +607,7 @@ class StreamsCommandsMixin(CommandsMixinBase):
     @command(name="XACKDEL", fixed=(Key(XStream), bytes), repeat=(bytes,), server_types=("redis", "valkey"))
     def xackdel(self, key: CommandItem, group_name: bytes, *args: bytes) -> list[int]:
         """XACKDEL key group [KEEPREF | DELREF | ACKED] IDS numids id [id ...]"""
-        if self.server_type == "valkey" and self.version < (9, 2):
+        if not self.features.has_xdelex:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("XACKDEL"))
         mode, ids = self._parse_xdelex_args(args, "XACKDEL")
         if key.value is None:
@@ -654,8 +642,7 @@ class StreamsCommandsMixin(CommandsMixinBase):
     @command(name="XNACK", fixed=(Key(XStream), bytes), repeat=(bytes,), server_types=("redis", "kividb"))
     def xnack(self, key: CommandItem, group_name: bytes, *args: bytes) -> int:
         """XNACK key group <SILENT | FAIL | FATAL> IDS numids id [id ...] [RETRYCOUNT count] [FORCE]"""
-        # As for INCREX, KiviDB has XNACK despite reporting redis_version 7.0.15.
-        if self.version < (8, 8) and self.server_type != "kividb":
+        if not self.features.has_xnack:
             raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("XNACK"))
         if len(args) < 3:
             raise SimpleError(msgs.WRONG_ARGS_MSG6.format("XNACK"))
@@ -819,15 +806,9 @@ class StreamsCommandsMixin(CommandsMixinBase):
             return [[k, v] for k, v in res.items()]
         return res
 
-    def _reads_last_entry_by_plus(self) -> bool:
-        """Whether XREAD takes `+` for the last entry of the stream, as Redis does since 7.4."""
-        if self.server_type == "dragonfly":
-            return False
-        return self.version >= ((8,) if self.server_type == "valkey" else (7, 4))
-
     def _parse_start_id(self, key: CommandItem, s: bytes) -> StreamRangeTest:
         if s == b"+":
-            if not self._reads_last_entry_by_plus():
+            if not self.features.xread_takes_plus:
                 raise SimpleError(msgs.XADD_INVALID_ID)
             if key.value is None:
                 return StreamRangeTest.decode(b"0-0", exclusive=True)

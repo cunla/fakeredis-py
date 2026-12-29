@@ -48,6 +48,8 @@ Client (redis-py/valkey-py)
 - **`_commands.py`** — command registry: `@command`, `SUPPORTED_COMMANDS`, `Signature`, `Key`
 - **`_command_args_parsing.py`** — argument converters (`Int`, `Float`, `DbIndex`, `Timeout`, `StringTest`) and `extract_args`
 - **`_core/_database.py`** — `Database` (in-memory dict with expiration, WATCH tracking, blocking-wait condition), and `Item`/`CommandItem`, the stored value and a command's handle on it
+- **`_core/_features.py`** — `ServerFeatures`: what differs by server type and version, one named property each. Never
+  compare `self.version` in a mixin; add a feature here and test `self.features.<name>`
 - **`_core/_selector.py`** — `FakeSelector`: lets a connection wait for a queued response
 - **`_helpers.py`** — `SimpleString`, `SimpleError`, string-size limits, `fix_range`, and small utilities
 - **`_socket/`** — the fake socket, between the connections above and the command mixins below:

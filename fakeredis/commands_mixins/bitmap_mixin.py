@@ -72,16 +72,16 @@ class BitmapCommandsMixin(CommandsMixinBase):
             raise SimpleError(msgs.BIT_ARG_MUST_BE_ZERO_OR_ONE)
         if len(args) > 3:
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-        if len(args) == 3 and self.version < (7,) and self._server.server_type != "dragonfly":
+        if len(args) == 3 and not self.features.has_bitmap_range_unit:
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
         bit_mode = False
-        if len(args) == 3 and (self.version >= (7,) or self._server.server_type == "dragonfly"):
+        if len(args) == 3:
             bit_mode = casematch(args[2], b"bit")
             if not bit_mode and not casematch(args[2], b"byte"):
                 raise SimpleError(msgs.SYNTAX_ERROR_MSG)
 
         if key.value is None:
-            if self.version >= (7, 4):  # Since 7.4 the range arguments are validated even when the key is missing
+            if self.features.validates_bitmap_range_of_missing_key:
                 for arg in args[:2]:
                     Int.decode(arg)
             return -1 if bit == 1 else 0  # The first clear bit is at 0, the first set bit is not found (-1).
@@ -115,12 +115,11 @@ class BitmapCommandsMixin(CommandsMixinBase):
 
         if not 2 <= len(args) <= 3:
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-        if key.value is None and self.version < (7, 4):
-            # Before 7.4 a missing key returned 0 without validating the range arguments
+        if key.value is None and not self.features.validates_bitmap_range_of_missing_key:
             return 0
         # The BYTE/BIT unit only exists from 7.0; older servers reject the extra argument before looking at the range,
         # so this check comes first.
-        if len(args) == 3 and self.version < (7,) and self._server.server_type != "dragonfly":
+        if len(args) == 3 and not self.features.has_bitmap_range_unit:
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
         start = Int.decode(args[0])
         end = Int.decode(args[1])
@@ -177,11 +176,7 @@ class BitmapCommandsMixin(CommandsMixinBase):
         reconstructed[byte] = new_byte
         # Dragonfly dirties the key for any SETBIT, so a no-op still invalidates a WATCH, whereas redis only does so
         # when the stored value actually changes.
-        if (
-            bytes(reconstructed) != key.value
-            or (self.version == (6,) and old_byte != new_byte)
-            or self._server.server_type == "dragonfly"
-        ):
+        if bytes(reconstructed) != key.value or self._server.server_type == "dragonfly":
             key.update(bytes(reconstructed))
         return old_value
 

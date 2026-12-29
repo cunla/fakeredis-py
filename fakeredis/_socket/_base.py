@@ -12,7 +12,7 @@ import redis
 
 from fakeredis import _msgs as msgs
 from fakeredis._commands import SUPPORTED_COMMANDS, Signature
-from fakeredis._core import CommandItem, FakeServer
+from fakeredis._core import CommandItem, FakeServer, ServerFeatures
 from fakeredis._helpers import QUEUED, NoResponse, PushMessage, SimpleError, SimpleString, decode_command_bytes
 from fakeredis._socket._dragonfly import (
     DRAGONFLY_NO_SCRIPT_COMMANDS,
@@ -127,6 +127,10 @@ class BaseFakeSocket(NotificationsMixin):
     def server_type(self) -> ServerType:
         return self._server.server_type
 
+    @property
+    def features(self) -> ServerFeatures:
+        return self._server.features
+
     def put_response(self, msg: Any) -> None:
         """Put a response message into the queue of responses.
 
@@ -204,15 +208,15 @@ class BaseFakeSocket(NotificationsMixin):
         if len(fields) < 2:
             return None
         container = decode_command_bytes(fields[0])
-        is_function = container == "function" and self.server_type in ("redis", "valkey") and self.version >= (7,)
+        is_function = container == "function" and self.features.reports_unknown_function_subcommand
         if container not in _CONTAINERS_NAMING_SUBCOMMAND[self.server_type] and not is_function:
             return None
         # redis remaps \r or \n in an error to ' ' to make it legal protocol
         subcommand = fields[1].decode(errors="replace").replace("\r", " ").replace("\n", " ")
         if self.server_type == "dragonfly":
             subcommand = subcommand.upper()
-        names_only_unknown = self.server_type == "kividb" or (self.server_type != "dragonfly" and self.version >= (7,))
-        msg = _UNKNOWN_SUBCOMMAND_MSG if names_only_unknown else _UNKNOWN_SUBCOMMAND_MSG6
+        short_error = self.features.has_short_unknown_subcommand_error
+        msg = _UNKNOWN_SUBCOMMAND_MSG if short_error else _UNKNOWN_SUBCOMMAND_MSG6
         return SimpleError(msg.format(subcommand[:128], container.upper()))
 
     def _extract_line(self, buf: bytes) -> tuple[bytes, bytes]:

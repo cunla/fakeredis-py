@@ -81,7 +81,7 @@ class AclCommandsMixin(CommandsMixinBase):
 
     @command(name="CONFIG GET", fixed=(bytes,), repeat=(bytes,), flags=msgs.FLAG_NO_SCRIPT)
     def config_get(self, *names: bytes) -> dict[bytes, bytes]:
-        if len(names) > 1 and (self.server_type == "dragonfly" or self.version < (7,)):
+        if len(names) > 1 and not self.features.config_get_takes_several_names:
             raise SimpleError(_CONFIG_ONE_NAME_MSG)
         settings = self._server.config_settings()
         found: dict[bytes, bytes] = {}
@@ -91,9 +91,7 @@ class AclCommandsMixin(CommandsMixinBase):
                 pattern = compile_pattern(lowercase)
                 found.update({setting: value for setting, value in settings.items() if pattern.match(setting)})
             elif lowercase in settings and lowercase not in map(bytes.lower, found):
-                # Redis 7 looks a plain name up as it is, and spells it in the reply the way it was asked for
-                as_asked = self.version >= (7,) and self.server_type in ("redis", "valkey")
-                found[name if as_asked else lowercase] = settings[lowercase]
+                found[name if self.features.config_get_keeps_spelling else lowercase] = settings[lowercase]
         return found
 
     @command(name="AUTH", fixed=(), repeat=(bytes,))

@@ -5,7 +5,7 @@ from typing import Any, Callable
 
 from fakeredis import _msgs as msgs
 from fakeredis._command_args_parsing import Float, Int, extract_args
-from fakeredis._core import CommandItem, Database, FakeServer
+from fakeredis._core import CommandItem, Database, FakeServer, ServerFeatures
 from fakeredis._helpers import SimpleError, SimpleString, casematch, compile_pattern
 from fakeredis._typing import ServerType, VersionType
 from fakeredis.model import BaseModel, ClientInfo
@@ -37,6 +37,11 @@ class CommandsMixinBase:
 
     @property
     def server_type(self) -> ServerType:
+        raise NotImplementedError
+
+    @property
+    def features(self) -> ServerFeatures:
+        """What this server does differently from other types and versions; compare versions there, not in a mixin."""
         raise NotImplementedError
 
     @property
@@ -150,12 +155,12 @@ class CommandsMixinBase:
             return int(round((key.expireat - self._db.time) * scale))  # noqa: RUF046  # int() satisfies mypy no-any-return
 
     def _encodefloat(self, value: float, humanfriendly: bool) -> bytes:
-        if self.version >= (7,):
+        if self.features.normalizes_negative_zero:
             value = 0 + value
         return Float.encode(value, humanfriendly)
 
     def _encodeint(self, value: int) -> bytes:
-        if self.version >= (7,):
+        if self.features.normalizes_negative_zero:
             value = 0 + value
         return Int.encode(value)
 

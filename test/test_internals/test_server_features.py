@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+import pytest
+
+from fakeredis import FakeServer
+from fakeredis._core import ServerFeatures
+from fakeredis._typing import ServerType, VersionType
+
+
+@pytest.mark.parametrize(
+    "feature,server_type,version,expected",
+    [
+        # One version for every server type
+        ("has_functions", "redis", (6, 2), False),
+        ("has_functions", "redis", (7,), True),
+        ("has_functions", "valkey", (8, 1), True),
+        # A version of its own for Valkey
+        ("has_delex", "redis", (8, 2), False),
+        ("has_delex", "redis", (8, 4), True),
+        ("has_delex", "valkey", (9, 1), False),
+        ("has_delex", "valkey", (9, 2), True),
+        # Only in one server type
+        ("has_aggregate_count", "redis", (8, 8), True),
+        ("has_aggregate_count", "valkey", (9, 2), False),
+        ("clamps_entries_read", "redis", (8, 2), False),
+        ("clamps_entries_read", "redis", (8, 2, 3), True),
+        # In a server type whatever version it reports, or not at all
+        ("has_increx", "redis", (7, 0, 15), False),
+        ("has_increx", "kividb", (7, 0, 15), True),
+        ("has_bitmap_range_unit", "dragonfly", (6, 2), True),
+        ("xread_takes_plus", "dragonfly", (7, 4), False),
+    ],
+)
+def test_feature_by_server_type_and_version(
+    feature: str, server_type: ServerType, version: VersionType, expected: bool
+) -> None:
+    assert getattr(ServerFeatures(server_type, version), feature) is expected
+
+
+def test_server_features_follow_its_type_and_version() -> None:
+    assert not FakeServer(version="9.1", server_type="valkey").features.has_xdelex
+    assert FakeServer(version="9.2", server_type="valkey").features.has_xdelex

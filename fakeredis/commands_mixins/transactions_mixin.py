@@ -93,9 +93,8 @@ class TransactionsCommandsMixin(CommandsMixinBase):
 
     @command(name="exec", fixed=(), repeat=(bytes,), flags=[msgs.FLAG_NO_SCRIPT, msgs.FLAG_TRANSACTION])
     def exec_(self, *conditions: bytes) -> Any:
-        # Before Valkey 9.2, EXEC takes no arguments; that is checked ahead of whether a transaction is open.
-        takes_conditions = self.server_type == "valkey" and self.version >= (9, 2)
-        if conditions and not takes_conditions:
+        # Whether EXEC takes arguments is checked ahead of whether a transaction is open.
+        if conditions and not self.features.exec_takes_conditions:
             raise self._exec_abort(msgs.WRONG_ARGS_MSG6.format("exec"))
         if not self._queueing:
             if self._transaction_failed:  # a transaction dragonfly stopped queueing

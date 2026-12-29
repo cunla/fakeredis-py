@@ -15,6 +15,7 @@ from typing import Any, ClassVar, Dict
 
 from fakeredis._core._config import current_settings
 from fakeredis._core._database import Database
+from fakeredis._core._features import ServerFeatures
 from fakeredis._helpers import compile_pattern
 from fakeredis._typing import ServerType, VersionType
 from fakeredis.model import AccessControlList, Hash
@@ -87,9 +88,8 @@ class ServerDetails:
             res["dragonfly_version"] = f"df-v{_version_string(self.dragonfly_version)}"
         if self.kividb_version is not None:
             res["kividb_version"] = _version_string(self.kividb_version)
-        # Valkey 8.0 renamed redis_mode to server_mode.
-        valkey_8 = self.valkey_version is not None and self.valkey_version >= (8,)
-        res["server_mode" if valkey_8 else "redis_mode"] = "standalone"
+        features = ServerFeatures(self.server_type, self.server_version)
+        res["server_mode" if features.info_has_server_mode else "redis_mode"] = "standalone"
         res["os"] = self.os
         res["arch_bits"] = self.arch_bits
         res["process_id"] = self.process_id
@@ -118,9 +118,10 @@ class DbDetails:
             "expires": self.expires,
             "avg_ttl": self.avg_ttl if self.server_type != "dragonfly" else -1,
         }
-        if self.server_type == "redis" and self.server_version >= (7, 4):
+        features = ServerFeatures(self.server_type, self.server_version)
+        if features.info_has_subexpiry:
             res["subexpiry"] = self.subexpiry
-        elif self.server_type == "valkey" and self.server_version >= (9,):
+        elif features.info_has_volatile_items:
             res["keys_with_volatile_items"] = self.subexpiry
         return res
 
@@ -184,6 +185,7 @@ class FakeServer:
         if server_type not in ("redis", "dragonfly", "valkey", "kividb"):
             raise ValueError(f"Unsupported server type: {server_type}")
         self.server_type: ServerType = server_type
+        self.features = ServerFeatures(self.server_type, self.version)
         self.config: dict[bytes, bytes] = config or {}
         self.acl: AccessControlList = AccessControlList()
         self.clients: dict[str, dict[str, Any]] = {}
@@ -200,7 +202,7 @@ class FakeServer:
 
     def config_settings(self) -> dict[bytes, bytes]:
         """The settings of this server, as CONFIG GET reports them: the defaults and what was set over them."""
-        return current_settings(self.config, self.server_type, self.version)
+        return current_settings(self.config, self.features)
 
     def info_server_fields(self) -> dict[str, Any]:
         """

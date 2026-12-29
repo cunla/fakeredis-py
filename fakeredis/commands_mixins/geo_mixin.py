@@ -172,7 +172,7 @@ class GeoCommandsMixin(CommandsMixinBase):
         if (store or storedist) and (withcoord or withdist or withhash):
             if self.server_type == "dragonfly":
                 raise SimpleError(GEORADIUS_STORE_WITH_MSG6.format(cmd_name))
-            if self.version < (7,):
+            if not self.features.georadius_store_error_names_both_commands:
                 raise SimpleError(GEORADIUS_STORE_WITH_MSG6.format("GEORADIUS"))
             raise SimpleError(GEORADIUS_STORE_WITH_MSG)
         count = count or sys.maxsize
@@ -287,7 +287,7 @@ class GeoCommandsMixin(CommandsMixinBase):
         member_score = key.value.get(member_name)
         if member_score is None:
             if key.value:
-                if self.server_type == "valkey" and self.version >= (9,):
+                if self.features.geosearch_error_names_member:
                     raise SimpleError(GEO_MEMBER_DOES_NOT_EXIST_MSG.format(member_name.decode(errors="replace")))
                 raise SimpleError(GEO_MEMBER_NOT_FOUND_MSG)
             # A missing key finds nothing, wherever the search is centred.
@@ -369,9 +369,8 @@ class GeoCommandsMixin(CommandsMixinBase):
         if not (frommember or fromlonlat):
             raise SimpleError(GEO_SEARCH_FROM_MSG.format(cmd_name))
         if parsed.radius is None and parsed.box is None:
-            # Valkey 9 added BYPOLYGON, and names it in this error
-            valkey9 = self.server_type == "valkey" and self.version >= (9,)
-            shapes = "BYRADIUS, BYBOX and BYPOLYGON" if valkey9 else "BYRADIUS and BYBOX"
+            by_polygon = self.features.has_geosearch_by_polygon
+            shapes = "BYRADIUS, BYBOX and BYPOLYGON" if by_polygon else "BYRADIUS and BYBOX"
             raise SimpleError(GEO_SEARCH_BY_MSG.format(shapes, cmd_name))
         if parsed.count_any and not parsed.count:
             raise SimpleError(GEO_ANY_REQUIRES_COUNT_MSG)

@@ -5,7 +5,7 @@ These are the settings a client is likely to look at, not all of them. Most have
 
 from __future__ import annotations
 
-from fakeredis._typing import ServerType, VersionType
+from fakeredis._core._features import ServerFeatures
 
 _SETTINGS = {
     b"acllog-max-len": b"128",
@@ -89,17 +89,18 @@ def _ziplist_name(name: bytes) -> bytes:
     return name.replace(b"listpack", b"ziplist")
 
 
-def current_settings(config: dict[bytes, bytes], server_type: ServerType, version: VersionType) -> dict[bytes, bytes]:
+def current_settings(config: dict[bytes, bytes], features: ServerFeatures) -> dict[bytes, bytes]:
     """The value of every known setting, given the ones that were set in `config`."""
+    server_type = features.server_type
     if server_type == "dragonfly":
         settings = dict(_DRAGONFLY_SETTINGS)
     else:
         settings = {**_SETTINGS, **_LISTPACK_SETTINGS}
         if server_type == "valkey":
             settings.update(_VALKEY_SETTINGS)
-        if version >= (7,):
+        if features.has_busy_reply_threshold:
             settings[b"busy-reply-threshold"] = settings[b"lua-time-limit"]
-        if version >= (7, 2):
+        if features.has_set_listpack_settings:
             settings.update({b"set-max-listpack-entries": b"128", b"set-max-listpack-value": b"64"})
     listpack_names = {_ziplist_name(name): name for name in _LISTPACK_SETTINGS}
     for name, value in config.items():
@@ -107,5 +108,6 @@ def current_settings(config: dict[bytes, bytes], server_type: ServerType, versio
         settings[listpack_names.get(name, name)] = value
     if server_type != "dragonfly":
         for name in _LISTPACK_SETTINGS:
-            settings[_ziplist_name(name)] = settings[name] if version >= (7,) else settings.pop(name)
+            value = settings[name] if features.has_listpack_settings else settings.pop(name)
+            settings[_ziplist_name(name)] = value
     return settings
