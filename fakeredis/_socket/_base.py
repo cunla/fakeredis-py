@@ -201,7 +201,7 @@ class BaseFakeSocket(NotificationsMixin):
         if len(fields) < 2:
             return None
         container = decode_command_bytes(fields[0])
-        is_function = container == "function" and self.features.reports_unknown_function_subcommand
+        is_function = container == "function" and SUPPORTED_COMMANDS[container].exists_in(self.features)
         if container not in _CONTAINERS_NAMING_SUBCOMMAND[self.server_type] and not is_function:
             return None
         # redis remaps \r or \n in an error to ' ' to make it legal protocol
@@ -429,12 +429,11 @@ class BaseFakeSocket(NotificationsMixin):
 
     def _name_to_func(self, cmd_name: str) -> tuple[Callable[[Any], Any] | None, Signature]:
         """Get the signature and the method from the command name."""
-        if cmd_name not in SUPPORTED_COMMANDS:
-            # redis remaps \r or \n in an error to ' ' to make it legal protocol
-            clean_name = cmd_name.replace("\r", " ").replace("\n", " ")
-            raise self._unknown_command(clean_name)
-        sig = SUPPORTED_COMMANDS[cmd_name]
-        if self._server.server_type not in sig.server_types:
+        sig = SUPPORTED_COMMANDS.get(cmd_name)
+        if sig is None or not sig.exists_in(self.features):
+            container = SUPPORTED_COMMANDS.get(cmd_name.split(" ")[0])
+            if container is not None and not container.exists_in(self.features):
+                cmd_name = container.name  # without the command, there is no subcommand to speak of
             # redis remaps \r or \n in an error to ' ' to make it legal protocol
             clean_name = cmd_name.replace("\r", " ").replace("\n", " ")
             raise self._unknown_command(clean_name)

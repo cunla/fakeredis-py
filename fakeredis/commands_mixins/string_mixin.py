@@ -137,10 +137,14 @@ class StringCommandsMixin(CommandsMixinBase):
         matched = (value == operand) == casematch(condition, b"ifeq")
         return delete_keys(key) if matched else 0
 
-    @command(name="DELEX", fixed=(Key(),), repeat=(bytes,), server_types=("redis", "valkey"))
+    @command(
+        name="DELEX",
+        fixed=(Key(),),
+        repeat=(bytes,),
+        server_types=("redis", "valkey"),
+        since={"redis": (8, 4), "valkey": (9, 2)},
+    )
     def delex(self, key: CommandItem, *args: bytes) -> int:
-        if not self.features.has_delex:
-            raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("DELEX"))
         if self.server_type == "valkey":
             return self._valkey_delex(key, *args)
         if len(args) not in (0, 2):
@@ -166,10 +170,8 @@ class StringCommandsMixin(CommandsMixinBase):
             raise SimpleError(msgs.DELEX_INVALID_CONDITION_MSG)
         return delete_keys(key) if matched else 0
 
-    @command(name="DIGEST", fixed=(Key(bytes),), server_types=("redis",))
+    @command(name="DIGEST", fixed=(Key(bytes),), server_types=("redis",), since=(8, 4))
     def digest(self, key: CommandItem) -> bytes | None:
-        if not self.features.has_digest:
-            raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("DIGEST"))
         if key.value is None:
             return None
         return self._digest(key.value)
@@ -225,10 +227,15 @@ class StringCommandsMixin(CommandsMixinBase):
             i += 1 if option in _INCREX_FLAGS else 2
         return False
 
-    @command(name="INCREX", fixed=(Key(bytes),), repeat=(bytes,), server_types=("redis", "valkey", "kividb"))
+    # KiviDB has INCREX, whatever redis_version it reports
+    @command(
+        name="INCREX",
+        fixed=(Key(bytes),),
+        repeat=(bytes,),
+        server_types=("redis", "valkey", "kividb"),
+        since={"redis": (8, 8), "valkey": (9, 2)},
+    )
     def increx(self, key: CommandItem, *args: bytes) -> list[Any]:
-        if not self.features.has_increx:
-            raise SimpleError(msgs.UNKNOWN_COMMAND_MSG.format("INCREX"))
         (byfloat, byint, saturate, lbound, ubound, ex, px, exat, pxat, persist, enx, nx, xx), _ = extract_args(
             args,
             (

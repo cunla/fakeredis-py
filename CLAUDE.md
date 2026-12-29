@@ -49,7 +49,7 @@ Client (redis-py/valkey-py)
 - **`_command_args_parsing.py`** — argument converters (`Int`, `Float`, `DbIndex`, `Timeout`, `StringTest`) and `extract_args`
 - **`_core/_database.py`** — `Database` (in-memory dict with expiration, WATCH tracking, blocking-wait condition), and `Item`/`CommandItem`, the stored value and a command's handle on it
 - **`_core/_features.py`** — `ServerFeatures`: what differs by server type and version, one named property each. Never
-  compare `self.version` in a mixin; add a feature here and test `self.features.<name>`
+  compare versions in a mixin; add a feature here and test `self.features.<name>`
 - **`_core/_selector.py`** — `FakeSelector`: lets a connection wait for a queued response
 - **`_helpers.py`** — `SimpleString`, `SimpleError`, string-size limits, `fix_range`, and small utilities
 - **`_socket/`** — the fake socket, between the connections above and the command mixins below:
@@ -81,6 +81,8 @@ def append(self, key: CommandItem, value: bytes) -> int:
 - `CommandItem.update()` marks the item dirty so it's written back
 - Raise `SimpleError` (not Python exceptions) to return Redis error responses; message constants live in `_msgs.py`
 - Use `name=` on `@command` for subcommands (`SCRIPT LOAD`), module commands (`JSON.GET`), or Python reserved words (`exec`)
+- Use `server_types=` for a command that only some server types have, and `since=` for the version it arrived in:
+  `since=(7,)` for all of them, or `since={"redis": (8, 4), "valkey": (9, 2)}`. Older servers answer "unknown command"
 - Use `extract_args(actual_args, expected)` from `_command_args_parsing.py` for optional/variadic args:
   - bare name → boolean flag; `+name` → one int; `++name` → two ints; `*name` → string; `.name` → float
 
