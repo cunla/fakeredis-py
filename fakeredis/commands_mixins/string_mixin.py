@@ -37,61 +37,63 @@ def _string_value(key: CommandItem) -> bytes | None:
 
 
 def _lcs(s1: bytes, s2: bytes) -> tuple[int, bytes, list[Any]]:
-    l1 = len(s1)
-    l2 = len(s2)
+    """The longest common subsequence: its length, the subsequence, and the ranges that match, the last one first."""
+    # lengths[r][c] is the length of the longest common subsequence of s1[:r] and s2[:c].
+    lengths: list[list[int]] = [[0] * (len(s2) + 1)]
+    for char in s1:
+        above, row = lengths[-1], [0]
+        for c, other in enumerate(s2):
+            row.append(above[c] + 1 if char == other else max(row[c], above[c + 1]))
+        lengths.append(row)
 
-    # Opt array to store the optimal solution value till ith and jth position for 2 strings
-    opt: list[list[int]] = [[0] * (l2 + 1) for _ in range(l1 + 1)]
-
-    # Pi array to store the direction when calculating the actual sequence
-    pi: list[list[int]] = [[0] * (l2 + 1) for _ in range(l1 + 1)]
-
-    # Algorithm to calculate the length of the longest common subsequence
-    for r in range(1, l1 + 1):
-        for c in range(1, l2 + 1):
-            if s1[r - 1] == s2[c - 1]:
-                opt[r][c] = opt[r - 1][c - 1] + 1
-                pi[r][c] = 0
-            elif opt[r][c - 1] >= opt[r - 1][c]:
-                opt[r][c] = opt[r][c - 1]
-                pi[r][c] = 1
-            else:
-                opt[r][c] = opt[r - 1][c]
-                pi[r][c] = 2
-    # Length of the longest common subsequence is saved at opt[n][m]
-
-    # Algorithm to calculate the longest common subsequence using the Pi array
-    # Also calculate the list of matches
-    r, c = l1, l2
-    result = ""
-    matches = []
-    s1ind, s2ind, curr_length = None, None, 0
-
+    # Walk back from the end of both strings, to find the subsequence that gave this length.
+    r, c = len(s1), len(s2)
+    subsequence = bytearray()
+    matches: list[Any] = []
+    s1_end, s2_end, match_length = 0, 0, 0
     while r > 0 and c > 0:
-        if pi[r][c] == 0:
-            result = chr(s1[r - 1]) + result
+        if s1[r - 1] == s2[c - 1]:
             r -= 1
             c -= 1
-            if curr_length == 0:
-                # Going backwards, the first character of a match is its end
-                s1ind, s2ind = r, c
-            curr_length += 1
-        elif pi[r][c] == 2:
-            r -= 1
+            subsequence.append(s1[r])
+            if match_length == 0:
+                s1_end, s2_end = r, c
+            match_length += 1
+            continue
+        if match_length:
+            matches.append([[r, s1_end], [c, s2_end], match_length])
+            match_length = 0
+        if lengths[r][c - 1] >= lengths[r - 1][c]:
+            c -= 1
         else:
-            c -= 1
+            r -= 1
+    if match_length:
+        matches.append([[r, s1_end], [c, s2_end], match_length])
 
-        if pi[r][c] > 0 and curr_length > 0:
-            matches.append([[r, s1ind], [c, s2ind], curr_length])
-            s1ind, s2ind, curr_length = None, None, 0
-    if curr_length:
-        matches.append([[r, s1ind], [c, s2ind], curr_length])
-
-    return opt[l1][l2], result.encode(), matches
+    subsequence.reverse()
+    return lengths[-1][-1], bytes(subsequence), matches
 
 
 class StringCommandsMixin(CommandsMixinBase):
     add_key_event: Callable[[bytes, bytes], None]
+
+    def _expire_time(
+        self, error: str, ex: int | None = None, px: int | None = None, exat: int | None = None, pxat: int | None = None
+    ) -> float | None:
+        """When a key set with one of the EX, PX, EXAT and PXAT options expires, or None if there is none of them.
+
+        :param error: the error to raise for a time that is not positive, or too large.
+        """
+        now_ms = self._db.time * 1000
+        expire_time = None
+        for value, unit_ms, since_ms in ((ex, 1000, now_ms), (px, 1, now_ms), (exat, 1000, 0), (pxat, 1, 0)):
+            if value is None:
+                continue
+            expire_ms = since_ms + value * unit_ms
+            if value <= 0 or expire_ms >= 2**63:
+                raise SimpleError(error)
+            expire_time = expire_ms / 1000
+        return expire_time
 
     def _incrby(self, key: CommandItem, amount: int) -> int:
         c = Int.decode(key.get(b"0")) + amount
@@ -255,19 +257,7 @@ class StringCommandsMixin(CommandsMixinBase):
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
         if enx and len(expirations) == 0:
             raise SimpleError(msgs.INCREX_ENX_REQUIRES_EXPIRATION_MSG)
-        if (ex is not None and ex <= 0) or (px is not None and px <= 0):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG_REDIS_8.format("increx"))
-        expire_time: float | None = None
-        if exat is not None:
-            expire_time = exat
-        elif pxat is not None:
-            expire_time = pxat / 1000.0
-        elif ex is not None:
-            expire_time = self._db.time + ex
-        elif px is not None:
-            expire_time = self._db.time + px / 1000.0
-        if expire_time is not None and (expire_time <= 0 or expire_time * 1000 >= 2**63):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG_REDIS_8.format("increx"))
+        expire_time = self._expire_time(msgs.INVALID_EXPIRE_MSG_REDIS_8.format("increx"), ex, px, exat, pxat)
 
         float_mode = byfloat is not None
         # Note: real Redis uses long double in BYFLOAT mode; Python only has double.
@@ -340,10 +330,9 @@ class StringCommandsMixin(CommandsMixinBase):
 
     @command((Key(), Int, bytes))
     def psetex(self, key: CommandItem, ms: int, value: bytes) -> SimpleString:
-        if ms <= 0 or self._db.time * 1000 + ms >= 2**63:
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG.format("psetex"))
+        expire_time = self._expire_time(msgs.INVALID_EXPIRE_MSG.format("psetex"), px=ms)
         key.value = value
-        key.expireat = self._db.time + ms / 1000.0
+        key.expireat = expire_time
         self.add_key_event(b"expire", key.key)
         return OK
 
@@ -352,14 +341,7 @@ class StringCommandsMixin(CommandsMixinBase):
         (ex, px, exat, pxat, xx, nx, keepttl, get), _ = extract_args(
             args, ("+ex", "+px", "+exat", "+pxat", "xx", "nx", "keepttl", "get")
         )
-        if ex is not None and (ex <= 0 or (self._db.time + ex) * 1000 >= 2**63):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG.format("set"))
-        if px is not None and (px <= 0 or self._db.time * 1000 + px >= 2**63):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG.format("set"))
-        if exat is not None and (exat <= 0 or exat * 1000 >= 2**63):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG.format("set"))
-        if pxat is not None and (pxat <= 0 or pxat >= 2**63):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG.format("set"))
+        expire_time = self._expire_time(msgs.INVALID_EXPIRE_MSG.format("set"), ex, px, exat, pxat)
 
         if (xx and nx) or (sum(x is not None for x in [ex, px, exat, pxat]) + keepttl > 1):
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
@@ -380,24 +362,16 @@ class StringCommandsMixin(CommandsMixinBase):
             key.value = value
         else:
             key.update(value)
-        if exat is not None:
-            key.expireat = exat
-        if pxat is not None:
-            key.expireat = pxat / 1000.0
-        if ex is not None:
-            key.expireat = self._db.time + ex
-        if px is not None:
-            key.expireat = self._db.time + px / 1000.0
-        if any(expiry is not None for expiry in (ex, px, exat, pxat)):
+        if expire_time is not None:
+            key.expireat = expire_time
             self.add_key_event(b"expire", key.key)
         return OK if not get else old_value
 
     @command((Key(), Int, bytes))
     def setex(self, key: CommandItem, seconds: int, value: bytes) -> SimpleString:
-        if seconds <= 0 or (self._db.time + seconds) * 1000 >= 2**63:
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG.format("setex"))
+        expire_time = self._expire_time(msgs.INVALID_EXPIRE_MSG.format("setex"), ex=seconds)
         key.value = value
-        key.expireat = int(self._db.time + seconds)
+        key.expireat = expire_time
         self.add_key_event(b"expire", key.key)
         return OK
 
@@ -440,37 +414,12 @@ class StringCommandsMixin(CommandsMixinBase):
 
     @command((Key(bytes),), (bytes,))
     def getex(self, key: CommandItem, *args: bytes) -> Any:
-        i, count_options, expire_time, diff = 0, 0, None, None
-
-        while i < len(args):
-            count_options += 1
-            if casematch(args[i], b"ex") and i + 1 < len(args):
-                diff = Int.decode(args[i + 1])
-                expire_time = self._db.time + diff
-                i += 2
-            elif casematch(args[i], b"px") and i + 1 < len(args):
-                diff = Int.decode(args[i + 1])
-                expire_time = (self._db.time * 1000 + diff) / 1000.0
-                i += 2
-            elif casematch(args[i], b"exat") and i + 1 < len(args):
-                expire_time = Int.decode(args[i + 1])
-                i += 2
-            elif casematch(args[i], b"pxat") and i + 1 < len(args):
-                expire_time = Int.decode(args[i + 1]) / 1000.0
-                i += 2
-            elif casematch(args[i], b"persist"):
-                expire_time = None
-                i += 1
-            else:
-                raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-        if (expire_time is not None and (expire_time <= 0 or expire_time * 1000 >= 2**63)) or (
-            diff is not None and (diff <= 0 or diff * 1000 >= 2**63)
-        ):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG.format("getex"))
-        if count_options > 1:
+        (ex, px, exat, pxat, persist), _ = extract_args(args, ("+ex", "+px", "+exat", "+pxat", "persist"))
+        expire_time = self._expire_time(msgs.INVALID_EXPIRE_MSG.format("getex"), ex, px, exat, pxat)
+        if len(args) > (1 if persist else 2):  # It takes one option at most
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-        if count_options > 0:
-            key.expireat = None if expire_time is None else int(expire_time)
+        if args:
+            key.expireat = expire_time
         return key.get(None)
 
     @command(fixed=(Key(bytes), Key(bytes)), repeat=(bytes,), server_types=("redis", "valkey", "kividb"))
@@ -505,14 +454,7 @@ class StringCommandsMixin(CommandsMixinBase):
         (ex, px, exat, pxat, xx, nx, keepttl), _ = extract_args(
             args, ("+ex", "+px", "+exat", "+pxat", "xx", "nx", "keepttl")
         )
-        if ex is not None and (ex <= 0 or (self._db.time + ex) * 1000 >= 2**63):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG_REDIS_8.format("msetex"))
-        if px is not None and (px <= 0 or self._db.time * 1000 + px >= 2**63):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG_REDIS_8.format("msetex"))
-        if exat is not None and (exat <= 0 or exat * 1000 >= 2**63):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG_REDIS_8.format("msetex"))
-        if pxat is not None and (pxat <= 0 or pxat >= 2**63):
-            raise SimpleError(msgs.INVALID_EXPIRE_MSG_REDIS_8.format("msetex"))
+        expire_time = self._expire_time(msgs.INVALID_EXPIRE_MSG_REDIS_8.format("msetex"), ex, px, exat, pxat)
 
         if (xx and nx) or (sum(x is not None for x in [ex, px, exat, pxat]) + keepttl > 1):
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
@@ -529,21 +471,11 @@ class StringCommandsMixin(CommandsMixinBase):
         if not should_set:
             return 0
 
-        expireat = None
-        if exat is not None:
-            expireat = exat
-        if pxat is not None:
-            expireat = pxat / 1000.0
-        if ex is not None:
-            expireat = self._db.time + ex
-        if px is not None:
-            expireat = self._db.time + px / 1000.0
-
         for k, v in mapping.items():
             item = CommandItem(k, self._db, item=self._db.get(k))
             item.update(v)
             if not keepttl:
-                item.expireat = expireat
+                item.expireat = expire_time
             item.writeback()
 
         return 1

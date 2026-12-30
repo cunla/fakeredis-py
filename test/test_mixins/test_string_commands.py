@@ -571,6 +571,28 @@ def test_getex_no_option_keeps_ttl(r: ClientType):
     assert r.ttl("foo") > 0
 
 
+def test_expiry_keeps_its_milliseconds(r: ClientType):
+    r.set("foo", "val")
+    r.getex("foo", px=1900)
+    assert 1700 < r.pttl("foo") <= 1900
+    r.getex("foo", pxat=current_time() + 1900)
+    assert 1700 < r.pttl("foo") <= 1950
+    r.getex("foo", ex=1)
+    assert 800 < r.pttl("foo") <= 1000
+    r.setex("foo", 1, "val")
+    assert 800 < r.pttl("foo") <= 1000
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7")
+@pytest.mark.unsupported_server_types("dragonfly")
+def test_lcs_of_binary_strings(r: ClientType):
+    r.mset({"key1": b"\xff\xfeabc\xf0x", "key2": b"q\xffabd\xf0"})
+    assert raw_command(r, "LCS", "key1", "key2") == b"\xffab\xf0"
+    res = raw_command(r, "LCS", "key1", "key2", "IDX", "WITHMATCHLEN")
+    res = res if isinstance(res, dict) else dict(zip(res[::2], res[1::2]))
+    assert res == {b"matches": [[[5, 5], [5, 5], 1], [[2, 3], [2, 3], 2], [[0, 0], [1, 1], 1]], b"len": 4}
+
+
 @pytest.mark.supported_server_versions(min_redis_ver="7")
 @pytest.mark.unsupported_server_types("dragonfly")  # dragonfly has no LCS, see test_dragonfly
 def test_lcs(r: ClientType):
