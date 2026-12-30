@@ -322,23 +322,10 @@ class ListCommandsMixin(CommandsMixinBase):
 
     @command((Key(RedisList), Int, bytes))
     def lrem(self, key: CommandItem, count: int, value: bytes) -> int:
-        a_list = key.value
-        found = []
-        for i, el in enumerate(a_list):
-            if el == value:
-                found.append(i)
-        if count > 0:
-            indices_to_remove = found[:count]
-        elif count < 0:
-            indices_to_remove = found[count:]
-        else:
-            indices_to_remove = found
-        # Iterating in reverse order to ensure the indices remain valid during deletion.
-        for index in reversed(indices_to_remove):
-            del a_list[index]
-        if indices_to_remove:
+        removed: int = key.value.remove(value, count)
+        if removed:
             key.updated()
-        return len(indices_to_remove)
+        return removed
 
     @command((Key(RedisList), bytes, bytes))
     def lset(self, key: CommandItem, index: bytes, value: bytes) -> SimpleString:

@@ -3,9 +3,8 @@ from __future__ import annotations
 import functools
 import itertools
 import math
-import random
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any, TypeVar
 
 from fakeredis import _msgs as msgs
@@ -18,6 +17,7 @@ from fakeredis._command_args_parsing import (
     extract_args,
     parse_mpop_args,
     parse_random_count_args,
+    random_items,
 )
 from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
@@ -143,29 +143,18 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         return res  # type:ignore
 
     @staticmethod
-    def _limit_items(items: list[_T], offset: int, count: int) -> list[_T]:
-        out: list[_T] = []
-        for item in items:
-            if offset:  # Note: not offset > 0, to match redis
-                offset -= 1
-                continue
-            if count == 0:
-                break
-            count -= 1
-            out.append(item)
-        return out
+    def _limit_items(items: Iterable[_T], offset: int, count: int) -> list[_T]:
+        """Apply LIMIT, reading no further than it has to. A negative count means no limit."""
+        if offset < 0:  # Like redis, a negative offset skips everything
+            return []
+        return list(itertools.islice(items, offset, None if count < 0 else offset + count))
 
-    def _apply_withscores(self, items: list[tuple[bytes, bytes]], withscores: bool) -> list[Any]:
-        if withscores:
-            if self._resp_version == 2:
-                out = []
-                for item in items:
-                    out.append(item[1])
-                    out.append(item[0])
-                return out
-            return [[item[1], item[0]] for item in items]
-        else:
-            return [item[1] for item in items]
+    def _apply_withscores(self, items: Iterable[tuple[float, bytes]], withscores: bool) -> list[Any]:
+        if not withscores:
+            return [member for _, member in items]
+        if self._resp_version == 2:
+            return [x for score, member in items for x in (member, score)]
+        return [[member, score] for score, member in items]
 
     @command((Key(ZSet), bytes, bytes), (bytes,))
     def zadd(self, key: CommandItem, *args: bytes) -> int | float | None:
@@ -210,18 +199,12 @@ class SortedSetCommandsMixin(CommandsMixinBase):
                 if (gt and new_score <= current_score) or (lt and new_score >= current_score):
                     return None
             return self.zincrby(key, item_score, item_name)  # type: ignore[no-any-return]
-        count = [nx, gt, lt, xx].count(True)
         for item_score, item_name in items:
-            update = count == 0
-            update = update or (count == 1 and nx and item_name not in zset)
-            update = update or (count == 1 and xx and item_name in zset)
-            update = update or (
-                gt and ((item_name in zset and zset.get(item_name) < item_score) or (not xx and item_name not in zset))
-            )
-            update = update or (
-                lt and ((item_name in zset and zset.get(item_name) > item_score) or (not xx and item_name not in zset))
-            )
-
+            current_score = zset.get(item_name)
+            if current_score is None:
+                update = not xx
+            else:
+                update = not (nx or (gt and item_score <= current_score) or (lt and item_score >= current_score))
             if update and zset.add(item_name, item_score):
                 changed_items += 1
 
@@ -272,7 +255,7 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         zset = key.value
         if reverse:
             _min, _max = _max, _min
-        items = list(zset.irange_score(_min.lower_bound, _max.upper_bound, reverse=reverse))
+        items = zset.irange_score(_min.lower_bound, _max.upper_bound, reverse=reverse)
         items = self._limit_items(items, offset, count)
         items = self._apply_withscores(items, withscores)
         return items
@@ -575,29 +558,25 @@ class SortedSetCommandsMixin(CommandsMixinBase):
     def zdiffstore(self, dest: CommandItem, numkeys: int, *args: bytes) -> int:
         return self._zunioninterdiff("ZDIFFSTORE", dest, numkeys, *args)  # type: ignore[return-value]
 
+    def _zset_operation_reply(
+        self, func: str, numkeys: int, args: tuple[bytes, ...], flat_on_dragonfly: bool = False
+    ) -> list[Any]:
+        withscores = casematch(b"withscores", args[-1])
+        zset = self._zunioninterdiff(func, None, numkeys, *(args[:-1] if withscores else args))
+        assert isinstance(zset, ZSet)
+        return self._zset_scores_reply(zset, withscores, flat_on_dragonfly)
+
     @command((Int, bytes), (bytes,))
     def zdiff(self, numkeys: int, *args: bytes) -> list[Any]:
-        withscores = casematch(b"withscores", args[-1])
-        sets = args[:-1] if withscores else args
-        zset_res = self._zunioninterdiff("ZDIFF", None, numkeys, *sets)
-        assert isinstance(zset_res, ZSet)
-        return self._zset_scores_reply(zset_res, withscores)
+        return self._zset_operation_reply("ZDIFF", numkeys, args)
 
     @command((Int, bytes), (bytes,))
     def zunion(self, numkeys: int, *args: bytes) -> list[Any]:
-        withscores = casematch(b"withscores", args[-1])
-        sets = args[:-1] if withscores else args
-        zset_res = self._zunioninterdiff("ZUNION", None, numkeys, *sets)
-        assert isinstance(zset_res, ZSet)
-        return self._zset_scores_reply(zset_res, withscores, flat_on_dragonfly=True)
+        return self._zset_operation_reply("ZUNION", numkeys, args, flat_on_dragonfly=True)
 
     @command((Int, bytes), (bytes,))
     def zinter(self, numkeys: int, *args: bytes) -> list[Any]:
-        withscores = casematch(b"withscores", args[-1])
-        sets = args[:-1] if withscores else args
-        zset_res = self._zunioninterdiff("ZINTER", None, numkeys, *sets)
-        assert isinstance(zset_res, ZSet)
-        return self._zset_scores_reply(zset_res, withscores, flat_on_dragonfly=True)
+        return self._zset_operation_reply("ZINTER", numkeys, args, flat_on_dragonfly=True)
 
     @command(name="ZINTERCARD", fixed=(Int, bytes), repeat=(bytes,))
     def zintercard(self, numkeys: int, *args: bytes) -> int:
@@ -637,21 +616,11 @@ class SortedSetCommandsMixin(CommandsMixinBase):
         # Without a count, redis replies with one member; dragonfly with a one-element array
         single_member = count is None and self.server_type != "dragonfly"
         count = 1 if count is None else count
-        res: list[Any]
-        if count < 0:  # Allow repetitions
-            res = random.choices(sorted(zset.items()), k=-count)
-        else:  # Unique values from hash
-            count = min(count, len(zset))
-            res = random.sample(sorted(zset.items()), count)
-
+        picked = random_items(zset.by_score, count)
         if not withscores:
-            res = [t[0] for t in res]
+            res = [member for _, member in picked]
             return res[0] if single_member else res
-        if self._resp_version == 2:
-            res = [item for t in res for item in t]
-        else:  # self._resp_version == 3 and withscores
-            res = [list(item) for item in res]
-        return res
+        return self._apply_withscores(picked, True)
 
     def _zmpop(self, keys: Sequence[bytes], count: int, reverse: bool, first_pass: bool) -> list[Any] | None:
         for key in keys:

@@ -66,6 +66,25 @@ class RedisList(BaseModel):
                 pass
         return len(self._head) + self._tail.index(value)
 
+    def remove(self, value: bytes, count: int) -> int:
+        """Remove items equal to `value`: the first `count`, the last `-count` if negative, or all of them if 0.
+
+        Returns how many were removed.
+        """
+        matches = (i for i, item in enumerate(reversed(self) if count < 0 else self) if item == value)
+        found = list(itertools.islice(matches, abs(count) or None))
+        if count < 0:
+            last = len(self) - 1
+            found = [last - i for i in reversed(found)]
+        if len(found) == 1:
+            del self[found[0]]
+        elif found:
+            # Deleting one by one would move the items after each of them every time.
+            unwanted = set(found)
+            self._tail = [item for i, item in enumerate(self) if i not in unwanted]
+            self._head = []
+        return len(found)
+
     def _locate(self, index: int) -> tuple[list[bytes], int]:
         """The side that holds the item at `index`, and its index there."""
         size = len(self)

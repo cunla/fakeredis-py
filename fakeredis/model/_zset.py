@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Generator, ItemsView
+from collections.abc import Generator, ItemsView, Sequence
 from typing import Any, cast
 
 import sortedcontainers
@@ -55,6 +55,11 @@ class ZSet(BaseModel):
             return
         else:
             self._byscore.remove((score, key))
+
+    @property
+    def by_score(self) -> Sequence[tuple[float, bytes]]:
+        """The (score, member) pairs, lowest score first. Read-only: change the set through its methods."""
+        return cast("Sequence[tuple[float, bytes]]", self._byscore)
 
     def zcount(self, _min: float, _max: float) -> int:
         pos1: int = self._byscore.bisect_left(_min)

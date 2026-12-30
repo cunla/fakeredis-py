@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import functools
 import math
+import random
 import re
 import sys
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, TypeVar
 
 from . import _msgs as msgs
 from ._helpers import SimpleError, casematch, null_terminate
 from .model import AfterAny, BeforeAny
+
+_T = TypeVar("_T")
 
 # LLONG_MAX in redis: the largest signed 64-bit integer
 LLONG_MAX = 2**63 - 1
@@ -367,6 +370,16 @@ def parse_mpop_args(
                 raise SimpleError(msgs.INVALID_INT_MSG)
             count = sys.maxsize
     return keys, 1 if count is None else count, first
+
+
+def random_items(items: Sequence[_T], count: int) -> list[_T]:
+    """Pick random items the way SRANDMEMBER and its like read their count.
+
+    A positive count asks for different items, at most all of them, and a negative one for that many with repeats.
+    """
+    if count < 0:
+        return random.choices(items, k=-count)
+    return random.sample(items, min(count, len(items)))
 
 
 def parse_random_count_args(

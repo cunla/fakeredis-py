@@ -112,3 +112,16 @@ def test_the_head_of_a_long_list_is_as_cheap_as_its_tail():
 
     # Shifting a million elements made the head about ten times as slow.
     assert _best_time(head) < 3 * _best_time(tail)
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_remove(seed: int):
+    rng = random.Random(seed)
+    for _ in range(100):
+        actual, expected = _changed_at_random(rng, 20)
+        count = rng.randrange(-4, 5)
+        value = rng.choice(expected) if expected else b"1"
+        matches = [i for i, item in enumerate(expected) if item == value]
+        removed = matches[count:] if count < 0 else matches[: count or None]
+        assert actual.remove(value, count) == len(removed)
+        assert list(actual) == [item for i, item in enumerate(expected) if i not in removed]
