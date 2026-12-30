@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 from collections import namedtuple
 from dataclasses import dataclass
 from typing import Any
@@ -11,7 +10,7 @@ from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
 from fakeredis._helpers import SimpleError
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
-from fakeredis.geo import distance, geo_decode_score, geo_encode, geo_encode_score
+from fakeredis.geo import distance, geo_decode_score, geo_encode, geo_encode_score, geo_score_ranges
 from fakeredis.model import ZSet
 
 GEO_UNSUPPORTED_UNIT = "ERR unsupported unit provided. please use M, KM, FT, MI"
@@ -73,67 +72,12 @@ def _parse_results(items: list[GeoResult], withcoord: bool, withdist: bool, with
     return res
 
 
-def _find_near(
-    zset: ZSet,
-    lat: float,
-    long: float,
-    radius: float,
-    conv: float,
-    count: int,
-    count_any: bool,
-    desc: bool,
-    sort: bool = True,
-    box: tuple[float, float] | None = None,
-) -> list[GeoResult]:
-    """Find items within area (lat,long)+radius, or within a width x height box centred on (lat,long)
-    :param zset: list of items to check
-    :param lat: latitude
-    :param long: longitude
-    :param radius: radius in whatever units, ignored when `box` is given
-    :param conv: conversion of radius to meters
-    :param count: number of results to give
-    :param count_any: should we return any results that match? (vs. sorted)
-    :param desc: should results be sorted descending order?
-    :param sort: should results be ordered by distance at all? Dragonfly only orders them
-        when ASC/DESC is given explicitly, otherwise it answers in geohash (score) order.
-    :param box: (width, height) of a box to search instead of the radius, in the same units as `radius`
-    :returns: List of GeoResults
-    """
-    results = []
-    # Iterating the sorted set itself walks it in score (geohash) order, which is the order an unsorted reply has to
-    # come back in. `items()` would give insertion order instead.
-    scores = dict(zset.items())
-    for name in zset:
-        _hash = scores[name]
-        p_lat, p_long = geo_decode_score(_hash)
-        if box is not None and not _in_box(lat, long, p_lat, p_long, box, conv):
-            continue
-        dist = distance((p_lat, p_long), (lat, long)) * conv
-        if box is not None or dist < radius:
-            results.append(GeoResult(name, p_long, p_lat, _hash, dist))
-            if count_any and len(results) >= count:
-                break
-    if sort:
-        results = sorted(results, key=lambda x: x.distance, reverse=desc)
-    if count:
-        results = results[:count]
-    return results
-
-
-def _in_box(lat: float, long: float, p_lat: float, p_long: float, box: tuple[float, float], conv: float) -> bool:
-    """Whether a point is inside a width x height box centred on (lat, long), as redis'
-    `geohashGetDistanceIfInRectangle` decides it: the north-south offset is measured along the centre's meridian, the
-    east-west one along the point's own parallel, both inclusive.
-    """
-    width, height = box
-    if distance((p_lat, long), (lat, long)) * conv > height / 2:
-        return False
-    return distance((p_lat, p_long), (p_lat, long)) * conv <= width / 2
-
-
 @dataclass
 class _GeoSearchArgs:
-    """The parsed arguments of GEOSEARCH / GEOSEARCHSTORE."""
+    """The parsed arguments of GEOSEARCH and GEORADIUS, and of their variants.
+
+    `radius` and `box` (width, height) are in the unit the client named, which `conv` converts meters to.
+    """
 
     lat: float = 0.0
     long: float = 0.0
@@ -150,6 +94,50 @@ class _GeoSearchArgs:
     storedist: bool = False
 
 
+def _find_near(zset: ZSet, search: _GeoSearchArgs, sort: bool) -> list[GeoResult]:
+    """Find items within a radius, or within a width x height box, of a point.
+
+    :param zset: the items to check
+    :param search: where to look, and how many results to give
+    :param sort: should results be ordered by distance at all? Dragonfly only orders them
+        when ASC/DESC is given explicitly, otherwise it answers in geohash (score) order.
+    """
+    lat, long, conv, box = search.lat, search.long, search.conv, search.box
+    radius = search.radius or 0.0
+    height, width = (box[1] / 2, box[0] / 2) if box is not None else (radius, radius)
+    results = []
+    # The ranges come lowest first, so this walks the members in score (geohash) order, which is the order an unsorted
+    # reply has to come back in.
+    for start, stop in geo_score_ranges(lat, long, height / conv, width / conv):
+        for _hash, name in zset.irange_score((start, b""), (stop, b""), reverse=False):
+            p_lat, p_long = geo_decode_score(_hash)
+            if box is not None and not _in_box(lat, long, p_lat, p_long, box, conv):
+                continue
+            dist = distance((p_lat, p_long), (lat, long)) * conv
+            if box is not None or dist < radius:
+                results.append(GeoResult(name, p_long, p_lat, _hash, dist))
+                if search.count_any and len(results) >= search.count:
+                    return _nearest_first(results, search.desc) if sort else results
+    if sort:
+        results = _nearest_first(results, search.desc)
+    return results[: search.count] if search.count else results
+
+
+def _nearest_first(results: list[GeoResult], desc: bool) -> list[GeoResult]:
+    return sorted(results, key=lambda x: x.distance, reverse=desc)
+
+
+def _in_box(lat: float, long: float, p_lat: float, p_long: float, box: tuple[float, float], conv: float) -> bool:
+    """Whether a point is inside a width x height box centred on (lat, long), as redis'
+    `geohashGetDistanceIfInRectangle` decides it: the north-south offset is measured along the centre's meridian, the
+    east-west one along the point's own parallel, both inclusive.
+    """
+    width, height = box
+    if distance((p_lat, long), (lat, long)) * conv > height / 2:
+        return False
+    return distance((p_lat, p_long), (p_lat, long)) * conv <= width / 2
+
+
 class GeoCommandsMixin(CommandsMixinBase):
     def _store_geo_results(self, item_name: bytes, geo_results: list[GeoResult], scoredist: bool) -> int:
         db_item = CommandItem(item_name, self._db, item=self._db.get(item_name), default=ZSet())
@@ -160,43 +148,51 @@ class GeoCommandsMixin(CommandsMixinBase):
         db_item.writeback()
         return len(geo_results)
 
-    def _georadius(
-        self, cmd_name: str, key: CommandItem, long: float, lat: float, radius: float, *args: bytes
-    ) -> list[bytes] | int:
-        (withcoord, withdist, withhash, count, count_any, asc, desc, store, storedist), _left_args = extract_args(
+    def _search(self, key: CommandItem, search: _GeoSearchArgs) -> list[GeoResult]:
+        # Dragonfly only orders by distance when ASC/DESC is explicit.
+        sort = self.server_type != "dragonfly" or search.asc or search.desc
+        return _find_near(key.value, search, sort)
+
+    @staticmethod
+    def _parse_georadius_args(lat: float, long: float, radius: float, args: tuple[bytes, ...]) -> _GeoSearchArgs:
+        """Parse what GEORADIUS shares with GEORADIUS_RO: the unit, then options in any order."""
+        (withcoord, withdist, withhash, count, count_any, asc, desc), _ = extract_args(
             args,
-            ("withcoord", "withdist", "withhash", "+count", "any", "asc", "desc", "*store", "*storedist"),
+            ("withcoord", "withdist", "withhash", "+count", "any", "asc", "desc"),
             error_on_unexpected=False,
             left_from_first_unexpected=False,
         )
-        if (store or storedist) and (withcoord or withdist or withhash):
+        return _GeoSearchArgs(
+            lat=lat,
+            long=long,
+            conv=translate_meters_to_unit(args[0]) if args else 1.0,
+            radius=radius,
+            count=count or 0,
+            count_any=count_any,
+            asc=asc,
+            desc=desc,
+            withcoord=withcoord,
+            withdist=withdist,
+            withhash=withhash,
+        )
+
+    def _georadius(
+        self, cmd_name: str, key: CommandItem, long: float, lat: float, radius: float, *args: bytes
+    ) -> list[bytes] | int:
+        (store, storedist), options = extract_args(
+            args, ("*store", "*storedist"), error_on_unexpected=False, left_from_first_unexpected=False
+        )
+        search = self._parse_georadius_args(lat, long, radius, tuple(options))
+        if (store or storedist) and (search.withcoord or search.withdist or search.withhash):
             if self.server_type == "dragonfly":
                 raise SimpleError(GEORADIUS_STORE_WITH_MSG6.format(cmd_name))
             if not self.features.has_reworded_georadius_store_error:
                 raise SimpleError(GEORADIUS_STORE_WITH_MSG6.format("GEORADIUS"))
             raise SimpleError(GEORADIUS_STORE_WITH_MSG)
-        count = count or sys.maxsize
-        conv = translate_meters_to_unit(args[0]) if len(args) >= 1 else 1
-        geo_results: list[GeoResult] = _find_near(
-            key.value,
-            lat,
-            long,
-            radius,
-            conv,
-            count,
-            count_any,
-            desc,
-            # Dragonfly only orders by distance when ASC/DESC is explicit.
-            sort=self.server_type != "dragonfly" or asc or desc,
-        )
-
-        if store:
-            self._store_geo_results(store, geo_results, scoredist=False)
-            return len(geo_results)
-        if storedist:
-            self._store_geo_results(storedist, geo_results, scoredist=True)
-            return len(geo_results)
-        return _parse_results(geo_results, withcoord, withdist, withhash)
+        geo_results = self._search(key, search)
+        if store or storedist:
+            return self._store_geo_results(store or storedist, geo_results, scoredist=not store)
+        return _parse_results(geo_results, search.withcoord, search.withdist, search.withhash)
 
     @command(name="GEOADD", fixed=(Key(ZSet),), repeat=(bytes,))
     def geoadd(self, key: CommandItem, *args: bytes) -> int:
@@ -255,29 +251,8 @@ class GeoCommandsMixin(CommandsMixinBase):
 
     @command(name="GEORADIUS_RO", fixed=(Key(ZSet), Float, Float, Float), repeat=(bytes,))
     def georadius_ro(self, key: CommandItem, long: float, lat: float, radius: float, *args: bytes) -> list[Any]:
-        (withcoord, withdist, withhash, count, count_any, asc, desc), _left_args = extract_args(
-            args,
-            ("withcoord", "withdist", "withhash", "+count", "any", "asc", "desc"),
-            error_on_unexpected=False,
-            left_from_first_unexpected=False,
-        )
-        count = count or sys.maxsize
-        conv: float = translate_meters_to_unit(args[0]) if len(args) >= 1 else 1.0
-        geo_results = _find_near(
-            key.value,
-            lat,
-            long,
-            radius,
-            conv,
-            count,
-            count_any,
-            desc,
-            # Dragonfly only orders by distance when ASC/DESC is explicit.
-            sort=self.server_type != "dragonfly" or asc or desc,
-        )
-
-        ret = _parse_results(geo_results, withcoord, withdist, withhash)
-        return ret
+        search = self._parse_georadius_args(lat, long, radius, args)
+        return _parse_results(self._search(key, search), search.withcoord, search.withdist, search.withhash)
 
     @command(name="GEORADIUS", fixed=(Key(ZSet), Float, Float, Float), repeat=(bytes,))
     def georadius(self, key: CommandItem, long: float, lat: float, radius: float, *args: bytes) -> list[bytes] | int:
@@ -376,27 +351,12 @@ class GeoCommandsMixin(CommandsMixinBase):
             raise SimpleError(GEO_ANY_REQUIRES_COUNT_MSG)
         return parsed
 
-    def _geosearch(self, key: CommandItem, parsed: _GeoSearchArgs) -> list[GeoResult]:
-        return _find_near(
-            key.value,
-            parsed.lat,
-            parsed.long,
-            parsed.radius or 0.0,
-            parsed.conv,
-            parsed.count or sys.maxsize,
-            parsed.count_any,
-            parsed.desc,
-            # Dragonfly only orders by distance when ASC/DESC is explicit.
-            sort=self.server_type != "dragonfly" or parsed.asc or parsed.desc,
-            box=parsed.box,
-        )
-
     @command(name="GEOSEARCH", fixed=(Key(ZSet),), repeat=(bytes,))
     def geosearch(self, key: CommandItem, *args: bytes) -> list[Any]:
         parsed = self._parse_geosearch_args("GEOSEARCH", key, args, store=False)
-        return _parse_results(self._geosearch(key, parsed), parsed.withcoord, parsed.withdist, parsed.withhash)
+        return _parse_results(self._search(key, parsed), parsed.withcoord, parsed.withdist, parsed.withhash)
 
     @command(name="GEOSEARCHSTORE", fixed=(bytes, Key(ZSet)), repeat=(bytes,))
     def geosearchstore(self, dst: bytes, src: CommandItem, *args: bytes) -> int:
         parsed = self._parse_geosearch_args("GEOSEARCHSTORE", src, args, store=True)
-        return self._store_geo_results(dst, self._geosearch(src, parsed), scoredist=parsed.storedist)
+        return self._store_geo_results(dst, self._search(src, parsed), scoredist=parsed.storedist)
