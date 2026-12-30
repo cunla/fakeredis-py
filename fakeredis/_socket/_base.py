@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import itertools
 import queue
 import threading
@@ -41,6 +42,16 @@ _CONTAINERS_NAMING_SUBCOMMAND: dict[ServerType, frozenset[str]] = {
     "dragonfly": frozenset(("client", "config", "function", "pubsub", "script", "xinfo")),
     "kividb": frozenset(("acl", "client", "command", "config")),
 }
+
+
+@functools.lru_cache(maxsize=None)
+def _error_parser(is_valkey: bool) -> Any:
+    """The parser of the client library, which knows the exception class of each error."""
+    if is_valkey:
+        from valkey.connection import DefaultParser
+    else:
+        from redis.connection import DefaultParser  # type: ignore[assignment]
+    return DefaultParser(socket_read_size=65536)
 
 
 def _get_next_file_no() -> int:
@@ -212,18 +223,16 @@ class BaseFakeSocket(NotificationsMixin):
         msg = _UNKNOWN_SUBCOMMAND_MSG if short_error else _UNKNOWN_SUBCOMMAND_MSG6
         return SimpleError(msg.format(subcommand[:128], container.upper()))
 
-    def _extract_line(self, buf: bytes) -> tuple[bytes, bytes]:
-        pos = buf.find(b"\n") + 1
-        if pos <= 0:
-            raise self._unknown_command(buf.decode().strip())
-        line = buf[:pos]
-        buf = buf[pos:]
+    def _read_length(self, buf: bytes, pos: int, marker: bytes) -> tuple[int, int]:
+        """Read the line at `pos`, a number after `marker`. Returns the number, and the position of the next line."""
+        end = buf.index(b"\n", pos) + 1
+        line = buf[pos:end]
         if not line.endswith(b"\r\n"):
-            parts = line.decode().strip().split(" ", 1)
-            command = parts[0]
-            args = parts[1] if len(parts) > 1 else ""
+            command, _, args = line.decode().strip().partition(" ")
             raise self._unknown_command(command, args)
-        return line, buf
+        if line[:1] != marker:
+            raise self._unknown_command(buf[end:].decode().strip())
+        return int(line[1:-2]), end
 
     def _parse_commands(self) -> Generator[None, Any, None]:
         """Generator that parses commands.
@@ -231,89 +240,94 @@ class BaseFakeSocket(NotificationsMixin):
         It is fed pieces of redis protocol data (via `send`) and calls
         `_process_command` whenever it has a complete one.
         """
-        buf = b""
+        # What is before `pos` has been parsed. It is only cut off when more data comes in, not after every field.
+        buf, pos = b"", 0
         while True:
-            while self._paused or b"\n" not in buf:
+            while self._paused or buf.find(b"\n", pos) < 0:
+                buf, pos = buf[pos:], 0
                 buf += yield
-            line, buf = self._extract_line(buf)
-            if not line[:1] == b"*":  # array
-                raise self._unknown_command(buf.decode().strip())
-            n_fields = int(line[1:-2])
+            n_fields, pos = self._read_length(buf, pos, b"*")
             fields = []
-            for i in range(n_fields):
-                while b"\n" not in buf:
+            for _ in range(n_fields):
+                while buf.find(b"\n", pos) < 0:
+                    buf, pos = buf[pos:], 0
                     buf += yield
-                line, buf = self._extract_line(buf)
-                if line[:1] != b"$":
-                    raise self._unknown_command(buf.decode().strip())
-                length = int(line[1:-2])
-                while len(buf) < length + 2:
+                length, pos = self._read_length(buf, pos, b"$")
+                while len(buf) < pos + length + 2:  # +2 for the CRLF
+                    buf, pos = buf[pos:], 0
                     buf += yield
-                fields.append(buf[:length])
-                buf = buf[length + 2 :]  # +2 to skip the CRLF
+                fields.append(buf[pos : pos + length])
+                pos += length + 2
             self._process_command(fields)
 
     def _process_command(self, fields: list[bytes]) -> None:
         if not fields:
             return
         result: Any
-        cmd, cmd_arguments = extract_command(fields)
-        from_run_command = False
-        unknown_command = False
+        cmd, args = extract_command(fields)
         try:
-            try:
-                func, sig = self._name_to_func(cmd)
-            except SimpleError as exc:
-                unknown_command = True
-                raise self._unknown_subcommand(fields) or exc from None
-            # ACL check
-            self._server.acl.validate_command(self._client_info.user, self._client_info, sig, cmd_arguments)
-            with self._server.lock:
-                # Clean out old connections
-                while True:
-                    try:
-                        weak_sock = self._server.closed_sockets.pop()
-                    except IndexError:
-                        break
-                    else:
-                        sock = weak_sock()
-                        if sock:
-                            sock._cleanup(self._server)
-                now = time.time()
-                for db in self._server.dbs.values():
-                    db.time = now
-                if self._server.subscribers or self._server.psubscribers:
-                    self._server.remove_expired_keys()  # so that their events come before those of this command
-                sig.check_arity(cmd_arguments)
-                if self._queueing and self._transaction is not None and msgs.FLAG_TRANSACTION not in sig.flags:
-                    if self.server_type == "dragonfly" and cmd in DRAGONFLY_NO_TRANSACTION_COMMANDS:
-                        raise SimpleError(msgs.DRAGONFLY_NOT_IN_TRANSACTION_MSG.format(cmd.upper()))
-                    self._transaction.append((func, sig, cmd_arguments))
-                    result = QUEUED
-                else:
-                    from_run_command = True
-                    result = self._run_command(func, sig, cmd_arguments, False)
+            func, sig = self._name_to_func(cmd)
         except SimpleError as exc:
-            if self._queueing and not from_run_command:
-                if self.server_type != "dragonfly":
-                    self._transaction_failed = True
-                elif not unknown_command:
-                    # Dragonfly stops queueing as soon as a command fails to queue, rather than queueing on and refusing
-                    # the EXEC. An unknown command is the one exception: there the transaction carries on unharmed.
-                    self.abort_transaction()
-            if cmd == "exec" and exc.value.startswith("ERR "):
-                exc.value = "EXECABORT Transaction discarded because of: " + exc.value[4:]
-                self._forget_transaction()
-                self._clear_watches()
-            result = exc
-        result = self._decode_result(result)
+            result = self._refuse_command(cmd, self._unknown_subcommand(fields) or exc, is_unknown=True)
+        else:
+            try:
+                self._server.acl.validate_command(self._client_info.user, self._client_info, sig, args)
+                with self._server.lock:
+                    self._catch_up()
+                    sig.check_arity(args)
+                    if self._queueing and msgs.FLAG_TRANSACTION not in sig.flags:
+                        result = self._queue_command(func, sig, args)
+                    else:
+                        result = self._run_command(func, sig, args, False)
+            except SimpleError as exc:  # `_run_command` returns the errors of the command itself
+                result = self._refuse_command(cmd, exc)
+        self._reply(self._decode_result(result))
+
+    def _catch_up(self) -> None:
+        """Do what is due before a command runs: forget the sockets that were closed, and move the clocks forward."""
+        server = self._server
+        while server.closed_sockets:
+            sock = server.closed_sockets.pop()()
+            if sock:
+                sock._cleanup(server)
+        if server.subscribers or server.psubscribers:
+            server.remove_expired_keys()  # so that their events come before those of this command
+        else:
+            now = time.time()
+            for db in server.dbs.values():
+                db.time = now
+
+    def _queue_command(self, func: Callable[[Any], Any] | None, sig: Signature, args: list[bytes]) -> SimpleString:
+        """Add a command to the transaction, for EXEC to run."""
+        if self.server_type == "dragonfly" and sig.name in DRAGONFLY_NO_TRANSACTION_COMMANDS:
+            raise SimpleError(msgs.DRAGONFLY_NOT_IN_TRANSACTION_MSG.format(sig.name.upper()))
+        assert self._transaction is not None
+        self._transaction.append((func, sig, args))
+        return QUEUED
+
+    def _refuse_command(self, cmd: str, error: SimpleError, is_unknown: bool = False) -> SimpleError:
+        """Settle what becomes of the transaction when a command is refused before it runs. Returns the error."""
+        if self._queueing:
+            if self.server_type != "dragonfly":
+                self._transaction_failed = True
+            elif not is_unknown:
+                # Dragonfly stops queueing as soon as a command fails to queue, rather than queueing on and refusing the
+                # EXEC. An unknown command is the one exception: there the transaction carries on unharmed.
+                self.abort_transaction()
+        if cmd == "exec" and error.value.startswith("ERR "):
+            error.value = "EXECABORT Transaction discarded because of: " + error.value[4:]
+            self._forget_transaction()
+            self._clear_watches()
+        return error
+
+    def _reply(self, result: Any) -> None:
+        """Send the reply to a command, unless CLIENT REPLY turned it off."""
         suppressed = self._reply_off or self._reply_skip
         # Mirror redis' resetClient(): the SKIP armed by CLIENT REPLY SKIP takes effect on the command *after* it, then
         # clears itself.
         self._reply_skip, self._reply_skip_next = self._reply_skip_next, False
-        if suppressed or isinstance(result, NoResponse):
-            return
-        self.put_response(result)
+        if not suppressed and not isinstance(result, NoResponse):
+            self.put_response(result)
 
     def _run_command(
         self, func: Callable[[Any], Any] | None, sig: Signature, args: list[Any], from_script: bool
@@ -335,17 +349,14 @@ class BaseFakeSocket(NotificationsMixin):
             else:
                 args, command_items = ret
                 result = func(*args)  # type: ignore
-                resp_version = self._resp_version
-                if resp_version == 2 and msgs.FLAG_SKIP_CONVERT_TO_RESP2 not in sig.flags:
-                    result = convert_to_resp2(
-                        result,
-                        self.server_type,
+                if msgs.FLAG_SKIP_CONVERT_TO_RESP2 not in sig.flags:
+                    resp_version = self._resp_version
+                    if resp_version == 2:
                         # Dragonfly gives a script's `redis.call` a double as a Lua number whatever protocol the client
                         # that invoked the script speaks.
-                        keep_doubles=from_script and is_dragonfly,
-                    )
-                if msgs.FLAG_SKIP_CONVERT_TO_RESP2 not in sig.flags and not valid_response_type(result, resp_version):
-                    raise AssertionError(f"Invalid response type for {result}")
+                        result = convert_to_resp2(result, self.server_type, keep_doubles=from_script and is_dragonfly)
+                    if not valid_response_type(result, resp_version):
+                        raise AssertionError(f"Invalid response type for {result}")
         except SimpleError as exc:
             result = exc
         for command_item in command_items:
@@ -359,14 +370,8 @@ class BaseFakeSocket(NotificationsMixin):
         return result
 
     def _decode_error(self, error: SimpleError) -> ResponseErrorType:
-        if self._client_class.__module__.startswith("valkey"):
-            from valkey.connection import DefaultParser as ValkeyDefaultParser
-
-            return ValkeyDefaultParser(socket_read_size=65536).parse_error(error.value)  # type: ignore
-        else:
-            from redis.connection import DefaultParser as RedisDefaultParser
-
-            return RedisDefaultParser(socket_read_size=65536).parse_error(error.value)  # type: ignore
+        is_valkey = self._client_class.__module__.startswith("valkey")
+        return _error_parser(is_valkey).parse_error(error.value)  # type: ignore[no-any-return]
 
     def _decode_result(self, result: Any) -> Any:
         """Convert SimpleString and SimpleError, recursively"""

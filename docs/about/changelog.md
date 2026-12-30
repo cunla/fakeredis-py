@@ -29,6 +29,7 @@ toc_depth: 2
 
 - perf(list): `LPUSH`, `LPOP` and other commands that add or remove items at the head of a list no longer slow down as
   the list grows
+- perf: every command takes less time to parse and dispatch, most of all long pipelines and commands with many arguments
 - perf(geo): `GEOSEARCH`, `GEORADIUS` and their variants only look at the members around the area they search
 - perf(timeseries): `TS.RANGE` and `TS.REVRANGE` only read the samples of the range they are asked for
 - perf(bitmap): `BITOP`, `BITCOUNT`, `BITPOS` and `BITFIELD` no longer work through a value one byte or bit at a time
