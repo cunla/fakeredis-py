@@ -3,7 +3,7 @@ import redis
 import valkey
 
 from fakeredis._typing import ClientType
-from test.testtools import raw_command
+from test.testtools import RESPONSE_ERRORS, raw_command
 
 pytestmark = []
 pytestmark.extend(
@@ -524,3 +524,11 @@ def test_bitfield_ro(r: ClientType):
     with pytest.raises((redis.ResponseError, valkey.ResponseError), match="syntax error"):
         raw_command(r, "BITFIELD_RO", "foo", "GET", "u8")
     assert r.get("foo") == b"abc"
+
+
+def test_bitfield_with_a_malformed_operation_changes_nothing(r: ClientType):
+    r.set("foo", b"\x01")
+    for malformed in (("GET", "i65", 0), ("SET", "u8", 0), ("INCRBY", "u8", 0, "x"), ("OVERFLOW", "NOPE")):
+        with pytest.raises(RESPONSE_ERRORS):
+            raw_command(r, "BITFIELD", "foo", "SET", "u8", 0, 255, *malformed)
+        assert r.get("foo") == b"\x01"

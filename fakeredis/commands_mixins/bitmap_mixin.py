@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import functools
+import operator
 import re
+import sys
 from collections.abc import Sequence
-from typing import Any, Callable
+from typing import Callable
 
 from fakeredis import _msgs as msgs
 from fakeredis._command_args_parsing import Int
@@ -61,11 +64,25 @@ class BitValue(Int):
     MAX_VALUE = 1
 
 
-class BitmapCommandsMixin(CommandsMixinBase):
-    @staticmethod
-    def _bytes_as_bin_string(value: bytes) -> str:
-        return "".join([bin(i).lstrip("0b").rjust(8, "0") for i in value])
+_BITOPS: dict[bytes, Callable[[int, int], int]] = {b"and": operator.and_, b"or": operator.or_, b"xor": operator.xor}
+_FLIP_BYTES = bytes(range(255, -1, -1))
 
+if sys.version_info >= (3, 10):
+
+    def _count_set_bits(value: bytes) -> int:
+        return int.from_bytes(value, "little").bit_count()
+
+else:
+
+    def _count_set_bits(value: bytes) -> int:
+        return bin(int.from_bytes(value, "little")).count("1")
+
+
+def _bytes_as_bin_string(value: bytes) -> str:
+    return f"{int.from_bytes(value, 'big'):0{8 * len(value)}b}" if value else ""
+
+
+class BitmapCommandsMixin(CommandsMixinBase):
     @command((Key(bytes), Int), (bytes,), flags=msgs.FLAG_DO_NOT_CREATE)
     def bitpos(self, key: CommandItem, bit: int, *args: bytes) -> int:
         if bit != 0 and bit != 1:
@@ -88,13 +105,13 @@ class BitmapCommandsMixin(CommandsMixinBase):
 
         start = 0 if len(args) == 0 else Int.decode(args[0])
         value_bytes: bytes = key.value
-        source_value: str = self._bytes_as_bin_string(value_bytes) if bit_mode else value_bytes.decode("latin-1")
+        source_value: str = _bytes_as_bin_string(value_bytes) if bit_mode else value_bytes.decode("latin-1")
         end = len(source_value) if len(args) <= 1 else Int.decode(args[1])
         length = len(source_value)
         start, end = fix_range(start, end, length)
         if start == end == -1:
             return -1
-        source_value = source_value[start:end] if bit_mode else self._bytes_as_bin_string(value_bytes[start:end])
+        source_value = source_value[start:end] if bit_mode else _bytes_as_bin_string(value_bytes[start:end])
 
         result = source_value.find(str(bit))
         if result != -1:
@@ -111,7 +128,7 @@ class BitmapCommandsMixin(CommandsMixinBase):
         if len(args) == 0:
             if key.value is None:
                 return 0
-            return bin(int.from_bytes(key.value, "little")).count("1")
+            return _count_set_bits(key.value)
 
         if not 2 <= len(args) <= 3:
             raise SimpleError(msgs.SYNTAX_ERROR_MSG)
@@ -132,79 +149,68 @@ class BitmapCommandsMixin(CommandsMixinBase):
         if key.value is None:
             return 0
         if bit_mode:
-            value = self._bytes_as_bin_string(key.value if key.value else b"")
+            value = _bytes_as_bin_string(key.value)
             start, end = fix_range_string(start, end, len(value))
             res: int = value.count("1", start, end)
             return res
         start, end = fix_range_string(start, end, len(key.value))
-        value = key.value[start:end]
+        return _count_set_bits(key.value[start:end])
 
-        return bin(int.from_bytes(value, "little")).count("1")
+    @staticmethod
+    def _load_bits(key: CommandItem, offset: int, size: int) -> int:
+        """The `size` bits from `offset` on, as an unsigned number. Bits past the end of the value are 0."""
+        end = offset + size
+        first_byte, end_byte = offset // 8, (end + 7) // 8
+        chunk = key.get(b"")[first_byte:end_byte].ljust(end_byte - first_byte, b"\x00")
+        return (int.from_bytes(chunk, "big") >> (8 * end_byte - end)) & ((1 << size) - 1)
+
+    def _store_bits(self, key: CommandItem, offset: int, size: int, bits: int) -> None:
+        """Overwrite the `size` bits from `offset` on, extending the value with zero bytes to hold them."""
+        end = offset + size
+        # Dragonfly's 256MB cap on a value bounds the bit offset with it.
+        if self.server_type == "dragonfly" and end > 8 * DRAGONFLY_MAX_STRING_SIZE:
+            raise SimpleError(msgs.INVALID_BIT_OFFSET_MSG)
+        first_byte, end_byte = offset // 8, (end + 7) // 8
+        value = key.get(b"")
+        changed = len(value) < end_byte or self._load_bits(key, offset, size) != bits
+        # Dragonfly dirties the key for any SETBIT, so a no-op still invalidates a WATCH, whereas redis only does so
+        # when the stored value actually changes.
+        if not changed and self.server_type != "dragonfly":
+            return
+        updated = bytearray(value.ljust(end_byte, b"\x00"))
+        shift = 8 * end_byte - end
+        chunk = int.from_bytes(updated[first_byte:end_byte], "big")
+        chunk = chunk & ~(((1 << size) - 1) << shift) | bits << shift
+        updated[first_byte:end_byte] = chunk.to_bytes(end_byte - first_byte, "big")
+        key.update(bytes(updated))
 
     @command(fixed=(Key(bytes), BitOffset))
     def getbit(self, key: CommandItem, offset: int) -> int:
-        value = key.get(b"")
-        byte = offset // 8
-        remaining = offset % 8
-        actual_bitoffset = 7 - remaining
-        try:
-            actual_val = value[byte]
-        except IndexError:
-            return 0
-        return 1 if (1 << actual_bitoffset) & actual_val else 0
+        return self._load_bits(key, offset, 1)
 
     @command(name="setbit", fixed=(Key(bytes), BitOffset, BitValue))
     def setbit(self, key: CommandItem, offset: int, value: int) -> int:
-        # Dragonfly's 256MB cap on a value bounds the bit offset with it.
-        if self.server_type == "dragonfly" and offset >= 8 * DRAGONFLY_MAX_STRING_SIZE:
-            raise SimpleError(msgs.INVALID_BIT_OFFSET_MSG)
-        val = key.value if key.value is not None else b"\x00"
-        byte = offset // 8
-        remaining = offset % 8
-        actual_bitoffset = 7 - remaining
-        if len(val) - 1 < byte:
-            # We need to expand val so that we can set the appropriate bit.
-            needed = byte - (len(val) - 1)
-            val += b"\x00" * needed
-        old_byte = val[byte]
-        if value == 1:
-            new_byte = old_byte | (1 << actual_bitoffset)
-        else:
-            new_byte = old_byte & ~(1 << actual_bitoffset)
-        old_value = value if old_byte == new_byte else 1 - value
-        reconstructed = bytearray(val)
-        reconstructed[byte] = new_byte
-        # Dragonfly dirties the key for any SETBIT, so a no-op still invalidates a WATCH, whereas redis only does so
-        # when the stored value actually changes.
-        if bytes(reconstructed) != key.value or self._server.server_type == "dragonfly":
-            key.update(bytes(reconstructed))
+        old_value = self._load_bits(key, offset, 1)
+        self._store_bits(key, offset, 1, value)
         return old_value
 
     @staticmethod
-    def _bitop(op: Callable[[Any, Any], Any], *keys: CommandItem) -> Any:
+    def _bitop(op: Callable[[int, int], int], *keys: CommandItem) -> bytes:
         # Missing keys count as empty strings and shorter strings are padded with zero bytes up to the longest one.
-        values = [key.value if key.value is not None else b"" for key in keys]
+        values = [key.value or b"" for key in keys]
         size = max(len(value) for value in values)
-        ans = values[0].ljust(size, b"\x00")
-        for value in values[1:]:
-            ans = bytes(op(a, b) for a, b in zip(ans, value.ljust(size, b"\x00")))
-        return ans
+        return functools.reduce(op, (int.from_bytes(value, "little") for value in values)).to_bytes(size, "little")
 
     @command((bytes, Key()), (Key(bytes),))
     def bitop(self, op_name: bytes, dst: CommandItem, *keys: CommandItem) -> int:
         if len(keys) == 0:
             raise SimpleError(msgs.WRONG_ARGS_MSG6.format("bitop"))
-        if casematch(op_name, b"and"):
-            res = self._bitop(lambda a, b: a & b, *keys)
-        elif casematch(op_name, b"or"):
-            res = self._bitop(lambda a, b: a | b, *keys)
-        elif casematch(op_name, b"xor"):
-            res = self._bitop(lambda a, b: a ^ b, *keys)
+        if op_name.lower() in _BITOPS:
+            res = self._bitop(_BITOPS[op_name.lower()], *keys)
         elif casematch(op_name, b"not"):
             if len(keys) != 1:
                 raise SimpleError(msgs.BITOP_NOT_ONE_KEY_ONLY)
-            val = keys[0].value or b""
-            res = bytes([((1 << 8) - 1 - val[i]) for i in range(len(val))])
+            res = (keys[0].value or b"").translate(_FLIP_BYTES)
         else:
             raise SimpleError(msgs.WRONG_ARGS_MSG6.format("bitop"))
         # An empty result deletes the destination key instead of storing an empty string.
@@ -212,12 +218,9 @@ class BitmapCommandsMixin(CommandsMixinBase):
         return len(res)
 
     def _bitfield_get(self, key: CommandItem, encoding: BitfieldEncoding, offset: int) -> int:
-        ans = 0
-        for i in range(encoding.size):
-            ans <<= 1
-            if self.getbit(key, offset + i):
-                ans += -1 if encoding.signed and i == 0 else 1
-        return ans
+        bits = self._load_bits(key, offset, encoding.size)
+        is_negative = encoding.signed and bits >> (encoding.size - 1)
+        return bits - (1 << encoding.size) if is_negative else bits
 
     def _bitfield_set(
         self,
@@ -255,9 +258,7 @@ class BitmapCommandsMixin(CommandsMixinBase):
         if encoding.signed and new_value > max_value:
             new_value -= 1 << encoding.size
 
-        for i in range(encoding.size):
-            bit = (new_value >> (encoding.size - i - 1)) & 1
-            self.setbit(key, offset + i, bit)
+        self._store_bits(key, offset, encoding.size, new_value & ((1 << encoding.size) - 1))
         return new_value if value is None else ans
 
     @command(name="bitfield", fixed=(Key(bytes),), repeat=(bytes,))
@@ -269,44 +270,29 @@ class BitmapCommandsMixin(CommandsMixinBase):
         return self._bitfield(key, args, read_only=True)
 
     def _bitfield(self, key: CommandItem, args: Sequence[bytes], read_only: bool = False) -> list[int | None]:
+        # Like redis, parse all the operations before running any, so that a malformed one leaves the value untouched.
+        operations: list[Callable[[], int | None]] = []
         overflow = b"WRAP"
-        results: list[int | None] = []
         i = 0
         while i < len(args):
-            if casematch(args[i], b"overflow") and i + 1 < len(args):
+            subcommand, following = args[i].lower(), len(args) - i - 1
+            if subcommand == b"overflow" and following >= 1:
                 overflow = args[i + 1].upper()
                 if overflow not in (b"WRAP", b"SAT", b"FAIL"):
                     raise SimpleError(msgs.INVALID_OVERFLOW_TYPE)
                 i += 2
-            elif casematch(args[i], b"get") and i + 2 < len(args):
-                encoding = BitfieldEncoding(args[i + 1])
-                offset = BitOffset.decode_offset(args[i + 2], encoding.size)
-                results.append(self._bitfield_get(key, encoding, offset))
-                i += 3
-            elif read_only and (casematch(args[i], b"set") or casematch(args[i], b"incrby")) and i + 3 < len(args):
-                raise SimpleError(_BITFIELD_RO_MSG)
-            elif casematch(args[i], b"set") and i + 3 < len(args):
-                encoding = BitfieldEncoding(args[i + 1])
-                old_value = self._bitfield_set(
-                    key=key,
-                    encoding=encoding,
-                    offset=BitOffset.decode_offset(args[i + 2], encoding.size),
-                    value=Int.decode(args[i + 3]),
-                    overflow=overflow,
-                )
-                results.append(old_value)
-                i += 4
-            elif casematch(args[i], b"incrby") and i + 3 < len(args):
-                encoding = BitfieldEncoding(args[i + 1])
-                old_value = self._bitfield_set(
-                    key=key,
-                    encoding=encoding,
-                    offset=BitOffset.decode_offset(args[i + 2], encoding.size),
-                    incr=Int.decode(args[i + 3]),
-                    overflow=overflow,
-                )
-                results.append(old_value)
-                i += 4
-            else:
+                continue
+            if not (subcommand == b"get" and following >= 2 or subcommand in (b"set", b"incrby") and following >= 3):
                 raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-        return results
+            if read_only and subcommand != b"get":
+                raise SimpleError(_BITFIELD_RO_MSG)
+            encoding = BitfieldEncoding(args[i + 1])
+            offset = BitOffset.decode_offset(args[i + 2], encoding.size)
+            if subcommand == b"get":
+                operations.append(functools.partial(self._bitfield_get, key, encoding, offset))
+                i += 3
+                continue
+            amount = {"value" if subcommand == b"set" else "incr": Int.decode(args[i + 3])}
+            operations.append(functools.partial(self._bitfield_set, key, encoding, offset, overflow, **amount))
+            i += 4
+        return [operation() for operation in operations]
