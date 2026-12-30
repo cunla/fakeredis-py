@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import bisect
+import operator
 from typing import TYPE_CHECKING, Callable
 
 from fakeredis import _msgs as msgs
@@ -35,54 +36,66 @@ class TimeSeries(BaseModel):
         self.encoding = encoding
         self.chunk_size = chunk_size
         self.duplicate_policy = duplicate_policy
-        self.ts_ind_map: dict[int, int] = {}  # Map from timestamp to index in sorted_list
-        self.sorted_list: list[tuple[int, float]] = []
-        self.max_timestamp: int = 0
+        # The samples, in order of their timestamps: values[i] was taken at timestamps[i].
+        self.timestamps: list[int] = []
+        self.values: list[float] = []
         self.labels: dict[bytes, bytes] = labels or {}
         self.source_key = source_key
         self.ignore_max_time_diff = ignore_max_time_diff
         self.ignore_max_val_diff = ignore_max_val_diff
         self.rules: list[TimeSeriesRule] = []
 
+    @property
+    def first_timestamp(self) -> int:
+        return self.timestamps[0] if self.timestamps else 0
+
+    @property
+    def max_timestamp(self) -> int:
+        return self.timestamps[-1] if self.timestamps else 0
+
+    def _find(self, timestamp: int) -> tuple[int, bool]:
+        """Where the sample of `timestamp` is or would go, and whether there is one."""
+        if timestamp > self.max_timestamp:  # Samples mostly arrive in order
+            return len(self.timestamps), False
+        ind = bisect.bisect_left(self.timestamps, timestamp)
+        return ind, ind < len(self.timestamps) and self.timestamps[ind] == timestamp
+
+    def __contains__(self, timestamp: int) -> bool:
+        return self._find(timestamp)[1]
+
+    def samples(self, from_ts: int, to_ts: int | None = None) -> list[tuple[int, float]]:
+        """The (timestamp, value) pairs from `from_ts` up to and including `to_ts`, oldest first."""
+        start = bisect.bisect_left(self.timestamps, from_ts)
+        stop = len(self.timestamps) if to_ts is None else bisect.bisect_right(self.timestamps, to_ts)
+        return list(zip(self.timestamps[start:stop], self.values[start:stop]))
+
     def add(self, timestamp: int, value: float, duplicate_policy: bytes | None = None) -> int | None:
         if self.retention != 0 and self.max_timestamp - timestamp > self.retention:
             raise SimpleError(msgs.TIMESERIES_TIMESTAMP_OLDER_THAN_RETENTION)
-        if duplicate_policy is None:
-            duplicate_policy = self.duplicate_policy
-        if timestamp in self.ts_ind_map:  # Duplicate policy
-            if duplicate_policy == b"block":
+        ind, exists = self._find(timestamp)
+        if exists:
+            policy = (duplicate_policy or self.duplicate_policy or b"").lower()
+            if policy == b"block":
                 raise SimpleError(msgs.TIMESERIES_DUPLICATE_POLICY_BLOCK)
-            if duplicate_policy == b"first":
-                return timestamp
-            ind = self.ts_ind_map[timestamp]
-            curr_value = self.sorted_list[ind][1]
-            if duplicate_policy == b"max":
-                value = max(curr_value, value)
-            elif duplicate_policy == b"min":
-                value = min(curr_value, value)
-            self.sorted_list[ind] = (timestamp, value)
+            resolve = _DUPLICATE_POLICIES.get(policy)
+            self.values[ind] = value if resolve is None else resolve(self.values[ind], value)
             return timestamp
-        self.sorted_list.append((timestamp, value))
-        self.ts_ind_map[timestamp] = len(self.sorted_list) - 1
+        self.timestamps.insert(ind, timestamp)
+        self.values.insert(ind, value)
         self.rules = [rule for rule in self.rules if rule.dest_key.name in self._db]
         for rule in self.rules:
             rule.add_record((timestamp, value))
-        self.max_timestamp = max(self.max_timestamp, timestamp)
         return timestamp
 
     def incrby(self, timestamp: int, value: float) -> int | None:
-        if len(self.sorted_list) == 0:
+        if not self.timestamps:
             return self.add(timestamp, value)
-        if timestamp == self.max_timestamp:
-            ind = self.ts_ind_map[timestamp]
-            self.sorted_list[ind] = (timestamp, self.sorted_list[ind][1] + value)
-        elif timestamp > self.max_timestamp:
-            ind = self.ts_ind_map[self.max_timestamp]
-            self.add(timestamp, self.sorted_list[ind][1] + value)
-        else:  # timestamp < self.sorted_list[ind][0]
+        if timestamp < self.max_timestamp:
             raise ValueError()
-
-        return timestamp
+        if timestamp == self.max_timestamp:
+            self.values[-1] += value
+            return timestamp
+        return self.add(timestamp, self.values[-1] + value)
 
     def _open_bucket(self) -> tuple[int, float] | None:
         """For the destination of a compaction rule, the bucket that LATEST reports: the one still being filled."""
@@ -93,24 +106,41 @@ class TimeSeries(BaseModel):
         start_ts = rule.current_bucket_start_ts
         return start_ts, apply_aggregator(rule.current_bucket, start_ts, rule.bucket_duration, rule.aggregator)
 
-    def _samples(self, latest: bool) -> list[tuple[int, float]]:
+    def _select(
+        self,
+        from_ts: int,
+        to_ts: int,
+        latest: bool,
+        value_min: float | None,
+        value_max: float | None,
+        filter_ts: list[int] | None,
+    ) -> list[tuple[int, float]]:
+        """The samples that a range command works on, oldest first."""
+        samples = self.samples(from_ts, to_ts)
         open_bucket = self._open_bucket() if latest else None
-        return self.sorted_list if open_bucket is None else [*self.sorted_list, open_bucket]
+        if open_bucket is not None and from_ts <= open_bucket[0] <= to_ts:
+            samples.append(open_bucket)
+        if value_min is not None and value_max is not None:
+            samples = [x for x in samples if value_min <= x[1] <= value_max]
+        if filter_ts is not None:
+            wanted = set(filter_ts)
+            samples = [x for x in samples if x[0] in wanted]
+        return samples
 
     def get(self, latest: bool = False) -> list[int | float] | None:
         open_bucket = self._open_bucket() if latest else None
         if open_bucket is not None:
             return list(open_bucket)
-        if len(self.sorted_list) == 0:
+        if not self.timestamps:
             return None
-        ind = self.ts_ind_map[self.max_timestamp]
-        return [self.sorted_list[ind][0], self.sorted_list[ind][1]]
+        return [self.timestamps[-1], self.values[-1]]
 
     def delete(self, from_ts: int, to_ts: int) -> int:
-        prev_size = len(self.sorted_list)
-        self.sorted_list = [x for x in self.sorted_list if not (from_ts <= x[0] <= to_ts)]
-        self.ts_ind_map = {k: v for k, v in self.ts_ind_map.items() if not (from_ts <= k <= to_ts)}
-        return prev_size - len(self.sorted_list)
+        deleted = slice(bisect.bisect_left(self.timestamps, from_ts), bisect.bisect_right(self.timestamps, to_ts))
+        prev_size = len(self.timestamps)
+        del self.timestamps[deleted]
+        del self.values[deleted]
+        return prev_size - len(self.timestamps)
 
     def get_rule(self, dest_key: bytes) -> TimeSeriesRule | None:
         for rule in self.rules:
@@ -136,20 +166,10 @@ class TimeSeries(BaseModel):
         filter_ts: list[int] | None,
         reverse: bool,
     ) -> list[tuple[int, float]]:
-        value_min = value_min or float("-inf")
-        value_max = value_max or float("inf")
-        res: list[tuple[int, float]] = [
-            x
-            for x in self._samples(latest)
-            if (from_ts <= x[0] <= to_ts)
-            and value_min <= x[1] <= value_max
-            and (filter_ts is None or x[0] in filter_ts)
-        ]
+        res = self._select(from_ts, to_ts, latest, value_min, value_max, filter_ts)
         if reverse:
             res.reverse()
-        if count is not None:
-            return res[:count]
-        return res
+        return res if count is None else res[:count]
 
     def aggregate(
         self,
@@ -168,31 +188,31 @@ class TimeSeries(BaseModel):
         reverse: bool,
     ) -> list[tuple[int, float]]:
         align = align or 0
-        value_min = value_min or float("-inf")
-        value_max = value_max or float("inf")
         rule = TimeSeriesRule(self, TimeSeries(b"", self._db), aggregator, bucket_duration, align)
-        samples = [
-            x
-            for x in self._samples(latest)
-            if from_ts <= x[0] <= to_ts and value_min <= x[1] <= value_max and (filter_ts is None or x[0] in filter_ts)
-        ]
+        samples = self._select(from_ts, to_ts, latest, value_min, value_max, filter_ts)
         for x in samples:
-            rule.add_record((x[0], x[1]), bucket_timestamp)
+            rule.add_record(x, bucket_timestamp)
 
         if len(rule.current_bucket) > 0:
             rule.apply_curr_bucket(bucket_timestamp)
-        if empty and len(rule.dest_key.sorted_list) > 0:
-            samples.sort()
-            min_bucket_ts = rule.dest_key.sorted_list[0][0]
-            for ts in range(min_bucket_ts, rule.current_bucket_start_ts, bucket_duration):
-                if ts not in rule.dest_key.ts_ind_map:
-                    rule.dest_key.add(ts, _empty_bucket_value(rule.aggregator, samples, ts))
-            rule.dest_key.sorted_list = sorted(rule.dest_key.sorted_list)
+        buckets = rule.dest_key
+        if empty and buckets.timestamps:
+            for ts in range(buckets.first_timestamp, rule.current_bucket_start_ts, bucket_duration):
+                if ts not in buckets:
+                    buckets.add(ts, _empty_bucket_value(rule.aggregator, samples, ts))
+        res = buckets.samples(buckets.first_timestamp)
         if reverse:
-            rule.dest_key.sorted_list.reverse()
-        if count:
-            return rule.dest_key.sorted_list[:count]
-        return rule.dest_key.sorted_list
+            res.reverse()
+        return res[:count] if count else res
+
+
+# How to settle on a value for a timestamp that already has one. LAST, and no policy at all, take the new value.
+_DUPLICATE_POLICIES: dict[bytes, Callable[[float, float], float]] = {
+    b"first": lambda old, new: old,
+    b"min": min,
+    b"max": max,
+    b"sum": operator.add,
+}
 
 
 class Aggregators:

@@ -134,12 +134,12 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
                 for rule in key.value.rules
             }
         return {
-            b"totalSamples": len(key.value.sorted_list),
-            b"memoryUsage": len(key.value.sorted_list) * 8 + len(key.value.encoding),
-            b"firstTimestamp": key.value.sorted_list[0][0] if len(key.value.sorted_list) > 0 else 0,
-            b"lastTimestamp": key.value.sorted_list[-1][0] if len(key.value.sorted_list) > 0 else 0,
+            b"totalSamples": len(key.value.timestamps),
+            b"memoryUsage": len(key.value.timestamps) * 8 + len(key.value.encoding),
+            b"firstTimestamp": key.value.first_timestamp,
+            b"lastTimestamp": key.value.max_timestamp,
             b"retentionTime": key.value.retention,
-            b"chunkCount": len(key.value.sorted_list) * 8 // key.value.chunk_size,
+            b"chunkCount": len(key.value.timestamps) * 8 // key.value.chunk_size,
             b"chunkSize": key.value.chunk_size,
             b"chunkType": key.value.encoding,
             b"duplicatePolicy": key.value.duplicate_policy,
@@ -261,12 +261,7 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
             key.update(self._create_timeseries(key.key, *left_args))
         timeseries = key.value
         if ts is None:
-            if len(timeseries.sorted_list) == 0:
-                ts = int(time.time())
-            else:
-                ts = timeseries.sorted_list[-1][0]
-        if len(timeseries.sorted_list) > 0 and ts < timeseries.sorted_list[-1][0]:
-            raise SimpleError(msgs.TIMESERIES_INVALID_TIMESTAMP)
+            ts = timeseries.max_timestamp if timeseries.timestamps else int(time.time())
         try:
             return cast(int, key.value.incrby(ts, addend))
         except ValueError:
@@ -751,7 +746,7 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
         """The samples at or after `cursor`, oldest first, at most `max_count` of them."""
         if ts is None:
             return []
-        return [[t, v] for t, v in sorted(x for x in ts.sorted_list if x[0] >= cursor)][:max_count]
+        return [[t, v] for t, v in ts.samples(cursor)[:max_count]]
 
     @command(name="TS.READ", fixed=(bytes, bytes), repeat=(bytes,), flags=msgs.FLAG_DO_NOT_CREATE)
     def ts_read(self, key: bytes, timestamp: bytes, *args: bytes) -> Any:
@@ -796,13 +791,13 @@ class TimeSeriesCommandsMixin(CommandsMixinBase):  # TimeSeries commands
         if item is not None and not isinstance(item.value, TimeSeries):
             raise SimpleError(msgs.WRONGTYPE_MSG)
         # The cursor is resolved once, when the command arrives, so it stays put while the client is blocked.
-        timestamps = [t for t, _ in item.value.sorted_list] if item is not None else []
+        timestamps = item.value.timestamps if item is not None else []
         if timestamp == b"-":
-            cursor = min(timestamps, default=0)
+            cursor = timestamps[0] if timestamps else 0
         elif timestamp == b"+":
-            cursor = max(timestamps, default=0)
+            cursor = timestamps[-1] if timestamps else 0
         elif timestamp == b"$":
-            cursor = max(timestamps) + 1 if timestamps else 0
+            cursor = timestamps[-1] + 1 if timestamps else 0
         else:
             cursor = int(timestamp)
 
