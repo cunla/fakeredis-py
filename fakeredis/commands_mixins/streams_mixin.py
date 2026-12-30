@@ -698,7 +698,7 @@ class StreamsCommandsMixin(CommandsMixinBase):
                 raise SimpleError("ERR IDMP-DURATION must be between 1 and 86400 seconds")
         if max_size is not None:
             if 1 <= max_size <= 10000:
-                stream.set_idmp_duration(max_size)
+                stream.set_idmp_max_size(max_size)
             else:
                 raise SimpleError("ERR IDMP-MAXSIZE must be between 1 and 10000 entries")
         key.update(stream)

@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import functools
 import math
+import random
 import re
 import sys
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Callable, NamedTuple, TypeVar
 
 from . import _msgs as msgs
 from ._helpers import SimpleError, casematch, null_terminate
 from .model import AfterAny, BeforeAny
+
+_T = TypeVar("_T")
 
 # LLONG_MAX in redis: the largest signed 64-bit integer
 LLONG_MAX = 2**63 - 1
@@ -196,38 +199,48 @@ class StringTest(RedisType):
             raise SimpleError(msgs.INVALID_MIN_MAX_STR_MSG)
 
 
-def _count_params(s: str) -> int:
-    res = 0
-    while res < len(s) and s[res] in ".+*~":
-        res += 1
-    return res
+class _ExpectedArg(NamedTuple):
+    """What `extract_args` knows about one argument of a spec."""
+
+    position: int  # where its value goes in the results
+    takes_operator: bool  # whether a `~` or `=` may come before its value
+    converters: tuple[Callable[[bytes], Any] | None, ...]  # one for each parameter that follows it
 
 
-def _encode_arg(s: str) -> bytes:
-    return s[_count_params(s) :].encode()
-
-
-def _default_value(s: str) -> Any:
-    if s[0] == "~":
-        return None
-    ind = _count_params(s)
-    if ind == 0:
-        return False
-    elif ind == 1:
-        return None
-    else:
-        return [None] * ind
+_CONVERTERS: dict[str, Callable[[bytes], Any] | None] = {"+": Int.decode, ".": Float.decode, "*": None}
 
 
 @functools.lru_cache(maxsize=1024)
-def _parse_expected(expected: tuple[str, ...]) -> tuple[dict[bytes, tuple[int, int]], tuple[Any, ...]]:
-    """What `extract_args` needs to know about an `expected` spec: where each argument goes and how many parameters
-    follow it, and the value each argument has when it is absent.
+def _parse_expected(expected: tuple[str, ...]) -> tuple[dict[bytes, _ExpectedArg], tuple[Any, ...]]:
+    """What `extract_args` needs to know about an `expected` spec: each argument by its name, and the value each has
+    when it is absent.
 
     Commands pass the same handful of literal specs on every call, so this is worked out once per spec.
     """
-    args_info = {_encode_arg(k): (i, _count_params(k)) for (i, k) in enumerate(expected)}
-    return args_info, tuple(_default_value(k) for k in expected)
+    args_info: dict[bytes, _ExpectedArg] = {}
+    defaults: list[Any] = []
+    for position, spec in enumerate(expected):
+        name = spec.lstrip(".+*~")
+        markers = spec[: len(spec) - len(name)]
+        takes_operator = markers.startswith("~")
+        converters = tuple(_CONVERTERS[marker] for marker in markers.lstrip("~")) or (None,) * takes_operator
+        args_info[name.encode()] = _ExpectedArg(position, takes_operator, converters)
+        defaults.append(False if not converters else None if len(converters) == 1 else [None] * len(converters))
+    return args_info, tuple(defaults)
+
+
+def _read_params(arg: _ExpectedArg, args: Sequence[bytes], ind: int) -> tuple[Any, int]:
+    """The value of the argument whose name is at `ind`, and how many of the arguments after its name that takes."""
+    if not arg.converters:
+        return True, 0
+    first = ind + 1
+    if arg.takes_operator and first < len(args) and args[first] in (b"~", b"="):
+        first += 1
+    end = first + len(arg.converters)
+    if end > len(args):
+        raise SimpleError(msgs.SYNTAX_ERROR_MSG)
+    values = [value if convert is None else convert(value) for convert, value in zip(arg.converters, args[first:end])]
+    return values[0] if len(values) == 1 else values, end - ind - 1
 
 
 def extract_args(
@@ -269,58 +282,14 @@ def extract_args(
     """
     args_info, defaults = _parse_expected(tuple(expected))
 
-    def _parse_params(key: bytes, ind: int, _actual_args: tuple[bytes, ...]) -> tuple[Any, int]:
-        """Parse an argument from actual args.
-        :param key: Argument name to parse
-        :param ind: index of argument in actual_args
-        :param _actual_args: actual args
-        """
-        pos, expected_following = args_info[key]
-        argument_name = expected[pos]
-
-        # Deal with parameters with optional ~/= before numerical value.
-        arg: Any
-        if argument_name[0] == "~":
-            if ind + 1 >= len(_actual_args):
-                raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-            if _actual_args[ind + 1] != b"~" and _actual_args[ind + 1] != b"=":
-                arg, _parsed = _actual_args[ind + 1], 1
-            elif ind + 2 >= len(_actual_args):
-                raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-            else:
-                arg, _parsed = _actual_args[ind + 2], 2
-            if argument_name[1] == "+":
-                arg = Int.decode(arg)
-            return arg, _parsed
-        # Boolean parameters
-        if expected_following == 0:
-            return True, 0
-
-        if ind + expected_following >= len(_actual_args):
-            raise SimpleError(msgs.SYNTAX_ERROR_MSG)
-        temp_res = []
-        for i in range(expected_following):
-            curr_arg: Any = _actual_args[ind + i + 1]
-            if argument_name[i] == "+":
-                curr_arg = Int.decode(curr_arg)
-            elif argument_name[i] == ".":
-                curr_arg = Float.decode(curr_arg)
-            temp_res.append(curr_arg)
-
-        if len(temp_res) == 1:
-            return temp_res[0], expected_following
-        else:
-            return temp_res, expected_following
-
     # A multi-parameter argument defaults to a list, which the caller must not share with the cached spec.
     results: list[Any] = [list(default) if isinstance(default, list) else default for default in defaults]
     left_args = []
     i = 0
     while i < len(actual_args):
-        key = null_terminate(actual_args[i])
-        arg_info = args_info.get(key)
-        if arg_info is not None:
-            results[arg_info[0]], parsed = _parse_params(key, i, actual_args)
+        arg = args_info.get(null_terminate(actual_args[i]))
+        if arg is not None:
+            results[arg.position], parsed = _read_params(arg, actual_args, i)
             i += parsed
         else:
             if error_on_unexpected:
@@ -367,6 +336,16 @@ def parse_mpop_args(
                 raise SimpleError(msgs.INVALID_INT_MSG)
             count = sys.maxsize
     return keys, 1 if count is None else count, first
+
+
+def random_items(items: Sequence[_T], count: int) -> list[_T]:
+    """Pick random items the way SRANDMEMBER and its like read their count.
+
+    A positive count asks for different items, at most all of them, and a negative one for that many with repeats.
+    """
+    if count < 0:
+        return random.choices(items, k=-count)
+    return random.sample(items, min(count, len(items)))
 
 
 def parse_random_count_args(

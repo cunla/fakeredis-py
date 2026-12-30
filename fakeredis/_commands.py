@@ -85,12 +85,17 @@ class Signature:
         if delta < 0 or not self.repeat or delta % len(self.repeat) != 0:
             raise SimpleError(msgs.WRONG_ARGS_MSG6.format(self.name))
 
+    def _types(self, count: int) -> tuple[Any, ...]:
+        """What each of `count` arguments is: a `Key`, or the type that decodes it."""
+        extra = count - len(self.fixed)
+        if extra <= 0 or not self.repeat:
+            return self.fixed
+        return self.fixed + self.repeat * -(-extra // len(self.repeat))
+
     def keys(self, args: Sequence[bytes]) -> list[bytes]:
         """The keys among the arguments of a call, for ACL rules to be checked against."""
         if any(isinstance(type_, Key) for type_ in (*self.fixed, *self.repeat)):
-            types = list(self.fixed)
-            types.extend(self.repeat[i % len(self.repeat)] for i in range(len(args) - len(types)) if self.repeat)
-            return [arg for arg, type_ in zip(args, types) if isinstance(type_, Key)]
+            return [arg for arg, type_ in zip(args, self._types(len(args))) if isinstance(type_, Key)]
         # The rest take their arguments as plain bytes, and find the keys among them on their own.
         if self.name in _KEYS_BEFORE_LAST_ARG:
             return list(args[:-1])
@@ -117,44 +122,43 @@ class Signature:
         - a single containing a short-circuit return value
         """
         self.check_arity(args)
-
-        types = list(self.fixed)
-        types.extend([self.repeat[i % len(self.repeat)] for i in range(len(args) - len(types))])
-
+        types = self._types(len(args))
         args_list = list(args)
+        key_positions = []
         # First pass: convert/validate non-keys, and short-circuit on missing keys
-        for i, (arg, type_) in enumerate(zip(args_list, types)):
+        for i, type_ in enumerate(types):
+            if type_ is bytes:
+                continue
             if isinstance(type_, Key):
-                if type_.missing_return is not Key.UNSPECIFIED and arg not in db:
+                if type_.missing_return is not Key.UNSPECIFIED and args[i] not in db:
                     return (type_.missing_return,)
-            elif type_ is not bytes:
-                args_list[i] = type_.decode(
-                    args_list[i],
-                )
+                key_positions.append(i)
+            else:
+                args_list[i] = type_.decode(args[i])
 
         # Second pass: read keys and check their types
         command_items: list[CommandItem] = []
-        for i, (arg, type_) in enumerate(zip(args_list, types)):
-            if isinstance(type_, Key):
-                item = db.get(arg)
-                default = view = None
-                if type_.type_ is not None and item is not None and type(item.value) is not type_.type_:
-                    if type_.type_ is HyperLogLog and type(item.value) is bytes:
-                        raise SimpleError(_INVALID_HYPERLOGLOG_MSG)
-                    if type_.type_ is not bytes or type(item.value) is not HyperLogLog:
-                        raise SimpleError(msgs.WRONGTYPE_MSG)
-                    view = item.value.as_string()
-                if (
-                    msgs.FLAG_DO_NOT_CREATE not in self.flags
-                    and type_.type_ is not None
-                    and item is None
-                    and type_.type_ is not bytes
-                ):
-                    default = type_.type_()
-                args_list[i] = CommandItem(arg, db, item, default=default, view=view)
-                command_items.append(args_list[i])
-
+        for i in key_positions:
+            args_list[i] = self._read_key(args[i], types[i].type_, db)
+            command_items.append(args_list[i])
         return args_list, command_items
+
+    def _read_key(self, key: bytes, type_: type[Any] | None, db: Database) -> CommandItem:
+        """Look a key up for a command that expects a value of `type_`, or of any type if that is None."""
+        item = db.get(key)
+        if type_ is None:
+            return CommandItem(key, db, item)
+        if item is None:
+            create = type_ is not bytes and msgs.FLAG_DO_NOT_CREATE not in self.flags
+            return CommandItem(key, db, default=type_() if create else None)
+        if type(item.value) is type_:
+            return CommandItem(key, db, item)
+        # A HyperLogLog is a string to the string commands, but not the other way around.
+        if type_ is HyperLogLog and type(item.value) is bytes:
+            raise SimpleError(_INVALID_HYPERLOGLOG_MSG)
+        if type_ is bytes and type(item.value) is HyperLogLog:
+            return CommandItem(key, db, item, view=item.value.as_string())
+        raise SimpleError(msgs.WRONGTYPE_MSG)
 
 
 def command(*args, **kwargs) -> Callable:  # type:ignore

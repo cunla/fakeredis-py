@@ -14,11 +14,29 @@ toc_depth: 2
 
 - fix: a command that the emulated version does not have yet, such as `SINTERCARD` on Redis 6, is now refused before its
   arguments are looked at. Queueing one aborts the whole transaction, as on a real server
+- fix(timeseries): samples added out of order are kept in order of time, and commands that change or read a series work
+  after `TS.DEL`
+- fix(timeseries): support the `SUM` duplicate policy, `ON_DUPLICATE` in uppercase, and `FILTER_BY_VALUE` with a bound
+  of 0
+- fix(streams): `XINFO CONSUMERS` reports when a consumer was last seen and last active as a real server does, and `XACK`
+  after `XNACK` no longer adds a consumer without a name
+- fix(streams): `XCFGSET` with `IDMP-MAXSIZE` sets the maximum size, not the duration
+- fix(string): `GETEX` and `SETEX` no longer drop the milliseconds of the expiry, up to a second of it
+- fix(string): `LCS` returns bytes above 127 as they are
+- fix(bitmap): `BITFIELD` changes nothing when one of its operations is malformed
 
 ### 🧰 Maintenance
 
 - perf(list): `LPUSH`, `LPOP` and other commands that add or remove items at the head of a list no longer slow down as
   the list grows
+- perf: every command takes less time to parse and dispatch, most of all long pipelines and commands with many arguments
+- perf(geo): `GEOSEARCH`, `GEORADIUS` and their variants only look at the members around the area they search
+- perf(timeseries): `TS.RANGE` and `TS.REVRANGE` only read the samples of the range they are asked for
+- perf(bitmap): `BITOP`, `BITCOUNT`, `BITPOS` and `BITFIELD` no longer work through a value one byte or bit at a time
+- perf(zset): `ZRANGEBYSCORE`, `ZRANGEBYLEX` and `ZRANGE` with a `LIMIT` stop at the limit, and `ZRANDMEMBER`,
+  `HRANDFIELD` and `VRANDMEMBER` no longer sort the whole value
+- perf(list): `LREM` no longer reads past the last item it removes, nor moves the rest of the list for each one
+- perf(streams): `XACK` and `XCLAIM` no longer go through all pending entries
 - refactor: what differs between server versions is declared in one module, `ServerFeatures`
 
 ## v2.42.1 - 2026-12-28

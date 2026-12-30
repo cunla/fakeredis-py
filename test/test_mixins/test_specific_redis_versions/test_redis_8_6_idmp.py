@@ -145,3 +145,11 @@ def test_xinfo_stream_idempotent_fields_config(r: ClientType):
         testtools.raw_command(r, "XCFGSET", stream, "idmp-maxsize", -1)
     assert isinstance(excinfo.value, (redis.ResponseError, valkey.ResponseError))
     assert str(excinfo.value) == "IDMP-MAXSIZE must be between 1 and 10000 entries"
+
+
+def test_xcfgset_sets_each_option_on_its_own(r: ClientType):
+    r.xadd("stream", {"k": "v"})
+    assert testtools.raw_command(r, "XCFGSET", "stream", "IDMP-DURATION", 77, "IDMP-MAXSIZE", 55) == b"OK"
+    info = r.xinfo_stream("stream")
+    assert info["idmp-duration"] == 77
+    assert info["idmp-maxsize"] == 55

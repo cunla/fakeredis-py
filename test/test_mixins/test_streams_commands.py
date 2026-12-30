@@ -1509,3 +1509,53 @@ def test_xreadgroup_count_not_positive(r: ClientType, count: int):
         )
         entries = res[0][1] if isinstance(res, list) else res[b"stream"]
         assert get_ids(entries) == [b"1-0", b"2-0", b"3-0"]
+
+
+def _consumer_times(r: ClientType, consumer: bytes) -> tuple[int, int]:
+    """The `idle` and `inactive` times XINFO CONSUMERS gives for a consumer."""
+    info = next(c for c in r.xinfo_consumers("stream", "group") if c["name"] == consumer)
+    return info["idle"], info["inactive"]
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="7.2")
+def test_consumer_idle_and_inactive_times(r: ClientType):
+    ids = add_items(r, "stream", 3)
+    r.xgroup_create("stream", "group", id="0")
+    r.xreadgroup("group", "a", {"stream": ">"}, count=3)
+    time.sleep(0.3)
+
+    # Acknowledging is not something the consumer does
+    r.xack("stream", "group", ids[0])
+    idle, inactive = _consumer_times(r, b"a")
+    assert idle >= 250
+    assert inactive >= 250
+
+    # A claim makes its consumer active now, whatever idle time it gives the entry
+    r.xclaim("stream", "group", "b", 0, [ids[1]], idle=60_000)
+    idle, inactive = _consumer_times(r, b"b")
+    assert 0 <= idle < 200
+    assert 0 <= inactive < 200
+    assert _consumer_times(r, b"a")[0] >= 250
+    time.sleep(0.3)
+
+    # One that claims or reads nothing was seen, but was not active
+    r.xclaim("stream", "group", "b", 60_000, [ids[2]])
+    idle, inactive = _consumer_times(r, b"b")
+    assert 0 <= idle < 200
+    assert inactive >= 250
+    # Raw, because redis-py cannot parse how Dragonfly replies on RESP3 when there is nothing to read
+    testtools.raw_command(r, "XREADGROUP", "GROUP", "group", "c", "STREAMS", "stream", ">")
+    idle, inactive = _consumer_times(r, b"c")
+    assert 0 <= idle < 200
+    assert inactive == -1
+
+
+@pytest.mark.supported_server_versions(min_redis_ver="8.8")
+@pytest.mark.unsupported_server_types("dragonfly", "valkey", "kividb")
+def test_xack_after_xnack_adds_no_consumer(r: ClientType):
+    ids = add_items(r, "stream", 2)
+    r.xgroup_create("stream", "group", id="0")
+    r.xreadgroup("group", "a", {"stream": ">"})
+    assert testtools.raw_command(r, "XNACK", "stream", "group", "SILENT", "IDS", 1, ids[0]) == 1
+    assert r.xack("stream", "group", ids[1]) == 1
+    assert [c["name"] for c in r.xinfo_consumers("stream", "group")] == [b"a"]

@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import math
-import random
 from collections.abc import Sequence
 from typing import Any, Callable, List, cast
 
 from fakeredis import _msgs as msgs
-from fakeredis._command_args_parsing import Float, Int, extract_args, parse_random_count_args
+from fakeredis._command_args_parsing import Float, Int, extract_args, parse_random_count_args, random_items
 from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
 from fakeredis._helpers import OK, SimpleError, SimpleString, casematch, current_time
@@ -136,16 +135,7 @@ class HashCommandsMixin(CommandsMixinBase):
         has_count = count is not None
         if hash_val is None or len(hash_val) == 0:
             return [] if has_count else None
-        count = min(count if count is not None else 1, len(hash_val))
-        if count == 0:
-            return []
-
-        res: list[Any]
-        if count < 0:  # Allow repetitions
-            res = random.choices(sorted(hash_val.items()), k=-count)
-        else:  # Unique values from hash
-            res = random.sample(sorted(hash_val.items()), count)
-
+        res: list[Any] = random_items(hash_val.items(), 1 if count is None else count)
         if withvalues:
             if self._resp_version == 2:
                 res = [item for t in res for item in t]

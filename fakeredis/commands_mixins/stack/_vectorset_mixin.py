@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import itertools
-import random
 import struct
 from typing import Any, Literal, cast
 
 from fakeredis import _msgs as msgs
-from fakeredis._command_args_parsing import StringTest
+from fakeredis._command_args_parsing import StringTest, random_items
 from fakeredis._commands import Key, command
 from fakeredis._core import CommandItem
 from fakeredis._helpers import SimpleError, casematch
@@ -150,12 +149,7 @@ class VectorSetCommandsMixin(CommandsMixinBase):
         except ValueError:
             raise SimpleError("ERR COUNT value is not an integer")
         vector_set: VectorSet = key.value
-        vector_names = vector_set.vector_names()
-        if count < 0:  # Allow repetitions
-            res = random.choices(sorted(vector_names), k=-count)
-        else:  # Unique values from hash
-            count = min(count, len(vector_names))
-            res = random.sample(sorted(vector_names), count)
+        res = random_items(vector_set.vector_names(), count)
         return res[0] if len(args) == 0 else res
 
     @command(name="VISMEMBER", fixed=(Key(VectorSet), bytes), flags=msgs.FLAG_DO_NOT_CREATE)

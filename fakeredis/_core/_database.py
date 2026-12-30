@@ -169,6 +169,8 @@ class CommandItem:
     It wraps an Item but has extra fields to manage updates and notifications.
     """
 
+    __slots__ = ["_expireat", "_expireat_modified", "_modified", "_value", "_view", "db", "key"]
+
     def __init__(
         self,
         key: bytes,

@@ -115,7 +115,7 @@ class Hash(BaseModel):
         self._expire_keys()
         return list(self._values.values())
 
-    def items(self) -> Iterable[tuple[bytes, Any]]:
+    def items(self) -> list[tuple[bytes, Any]]:
         self._expire_keys()
         return list(self._values.items())
 

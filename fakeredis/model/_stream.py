@@ -172,22 +172,21 @@ class StreamRangeTest:
 class StreamConsumerInfo:
     name: bytes
     pending: int
-    last_attempt: int  # Impacted by XREADGROUP, XCLAIM, XAUTOCLAIM
-    last_success: int  # Impacted by XREADGROUP, XCLAIM, XAUTOCLAIM
+    seen_time: int  # When it last tried to read or claim, whether or not it got anything
+    active_time: int | None  # When it last got an entry from XREADGROUP, XCLAIM or XAUTOCLAIM
 
     def __init__(self, name: bytes) -> None:
         self.name = name
         self.pending = 0
-        _time = current_time()
-        self.last_attempt = _time
-        self.last_success = _time
+        self.seen_time = current_time()
+        self.active_time = None
 
     def info(self, curr_time: int) -> dict[str, bytes | int]:
         return {
             "name": self.name,
             "pending": self.pending,
-            "idle": curr_time - self.last_attempt,
-            "inactive": curr_time - self.last_success,
+            "idle": curr_time - self.seen_time,
+            "inactive": curr_time - self.active_time if self.active_time is not None else -1,
         }
 
 
@@ -257,6 +256,13 @@ class StreamGroup:
         self.consumers[consumer_name] = StreamConsumerInfo(consumer_name)
         return 1
 
+    def _see_consumer(self, consumer_name: bytes, now: int) -> StreamConsumerInfo:
+        """The consumer that reads or claims, which is created if this is the first time it does."""
+        self.add_consumer(consumer_name)
+        consumer = self.consumers[consumer_name]
+        consumer.seen_time = now
+        return consumer
+
     def del_consumer(self, consumer_name: bytes) -> int:
         """Drop a consumer and the entries it still owns, returning how many were dropped.
 
@@ -299,10 +305,7 @@ class StreamGroup:
             that record and the rest undelivered (XREADGROUP's MAXCOUNT/MAXSIZE).
         """
         _time = current_time()
-        if consumer_name not in self.consumers:
-            self.consumers[consumer_name] = StreamConsumerInfo(consumer_name)
-
-        self.consumers[consumer_name].last_attempt = _time
+        consumer = self._see_consumer(consumer_name, _time)
         res: list[list[Any]] = []
         if start_id != b">":
             threshold = StreamEntryKey.parse_str(start_id)
@@ -316,7 +319,6 @@ class StreamGroup:
                 entry = self.pel[k]
                 self.pel[k] = PelEntry(entry.consumer_name, entry.time_read, entry.times_delivered + 1)
                 res.append(record)
-            self.consumers[consumer_name].last_success = _time
             return res
         for k in self.stream.stream_read(self.last_delivered_key, count):
             record = self.stream.format_record(k)
@@ -325,24 +327,11 @@ class StreamGroup:
             if not noack:
                 # Initialize with times_delivered=1 for new messages
                 self.pel[k] = PelEntry(consumer_name, _time, 1)
-                self.consumers[consumer_name].pending += 1
+                consumer.pending += 1
+                consumer.active_time = _time
             self._mark_delivered(k)
             res.append(record)
-        self.consumers[consumer_name].last_success = _time
         return res
-
-    def _calc_consumer_last_time(self) -> None:
-        # pel values are PelEntry namedtuples
-        # Extract just consumer_name and time_read for grouping
-        new_last_success_map = {
-            k: min(v, key=lambda x: x.time_read).time_read
-            for k, v in itertools.groupby(self.pel.values(), key=lambda x: x.consumer_name)
-        }
-        for consumer, last_success in new_last_success_map.items():
-            if consumer not in self.consumers:
-                self.consumers[consumer] = StreamConsumerInfo(consumer)
-            self.consumers[consumer].last_attempt = last_success
-            self.consumers[consumer].last_success = last_success
 
     def nack_entries(
         self,
@@ -386,9 +375,7 @@ class StreamGroup:
             else:  # FAIL
                 new_times = entry.times_delivered
 
-            if old_consumer and old_consumer in self.consumers:
-                self.consumers[old_consumer].pending -= 1
-
+            self._release_pending(old_consumer)
             self.pel[key] = PelEntry(b"", 0, new_times)
             res += 1
 
@@ -399,13 +386,8 @@ class StreamGroup:
         # Like Redis, reject a malformed ID before acknowledging any of them.
         for parsed in [StreamEntryKey.parse_str(k) for k in args]:
             if parsed in self.pel:
-                # An XNACK-released entry is pending but unowned, so there is nobody to charge the acknowledgement to.
-                consumer = self.consumers.get(self.pel[parsed].consumer_name)
-                if consumer is not None:
-                    consumer.pending -= 1
-                del self.pel[parsed]
+                self._release_pending(self.pel.pop(parsed).consumer_name)
                 res += 1
-        self._calc_consumer_last_time()
         return res
 
     def pending(
@@ -492,9 +474,7 @@ class StreamGroup:
         curr_time = current_time()
         if _time is None:
             _time = curr_time
-        if consumer_name not in self.consumers:
-            self.consumers[consumer_name] = StreamConsumerInfo(consumer_name)
-        self.consumers[consumer_name].last_attempt = curr_time
+        consumer = self._see_consumer(consumer_name, curr_time)
         claimed_msgs, deleted_msgs = [], []
         for msg in msgs:
             try:
@@ -507,7 +487,7 @@ class StreamGroup:
                     times_delivered = self._claimed_delivery_count(1, justid, retrycount)
                     self.pel[key] = PelEntry(consumer_name, _time, times_delivered)
                     if key in self.stream:
-                        self.consumers[consumer_name].pending += 1
+                        consumer.pending += 1
                         claimed_msgs.append(key)
                     else:
                         deleted_msgs.append(key)
@@ -522,14 +502,15 @@ class StreamGroup:
             if key in self.stream:
                 if previous_owner != consumer_name:
                     self._release_pending(previous_owner)
-                    self.consumers[consumer_name].pending += 1
+                    consumer.pending += 1
                 claimed_msgs.append(key)
             else:
                 # The entry leaves the PEL altogether, so it is charged to nobody afterwards.
                 self._release_pending(previous_owner)
                 deleted_msgs.append(key)
                 del self.pel[key]
-        self._calc_consumer_last_time()
+        if claimed_msgs:
+            consumer.active_time = curr_time
         return sorted(claimed_msgs), sorted(deleted_msgs)
 
     def claim_for_read(
@@ -548,8 +529,7 @@ class StreamGroup:
         :param accept: called with each record before it is claimed; returning False stops claiming there.
         """
         curr_time = current_time()
-        if consumer_name not in self.consumers:
-            self.consumers[consumer_name] = StreamConsumerInfo(consumer_name)
+        consumer = self._see_consumer(consumer_name, curr_time)
         candidates = sorted(
             (k for k, v in self.pel.items() if curr_time - v.time_read >= min_idle_ms),
             key=lambda k: (self.pel[k].time_read, k),
@@ -566,9 +546,9 @@ class StreamGroup:
             if accept is not None and not accept(record):
                 break
             if entry.consumer_name != consumer_name:
-                if entry.consumer_name in self.consumers:
-                    self.consumers[entry.consumer_name].pending -= 1
-                self.consumers[consumer_name].pending += 1
+                self._release_pending(entry.consumer_name)
+                consumer.pending += 1
+            consumer.active_time = curr_time
             self.pel[key] = PelEntry(consumer_name, curr_time, entry.times_delivered + 1)
             res.append(record)
         return res

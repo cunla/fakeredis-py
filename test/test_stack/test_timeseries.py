@@ -1249,3 +1249,50 @@ def test_latest_multiple_series(compaction: ClientType, command: str, expected: 
 def test_get_missing_key(r: ClientType):
     with pytest.raises(RESPONSE_ERRORS, match="the key does not exist"):
         r.execute_command("TS.GET", "missing")
+
+
+def _range(r: ClientType, *args: Any) -> list[tuple[int, float]]:
+    return [(t, float(v)) for t, v in raw_command(r, "TS.RANGE", *args)]
+
+
+def test_samples_added_out_of_order(r: ClientType):
+    r.ts().create("ts", duplicate_policy="last")
+    for timestamp in (10, 30, 20, 5):
+        r.ts().add("ts", timestamp, timestamp)
+    assert _range(r, "ts", "-", "+") == [(5, 5), (10, 10), (20, 20), (30, 30)]
+    assert [t for t, _ in r.ts().revrange("ts", "-", "+", count=2)] == [30, 20]
+    assert _range(r, "ts", "-", "+", "AGGREGATION", "sum", 10) == [(0, 5), (10, 10), (20, 20), (30, 30)]
+    info = raw_command(r, "TS.INFO", "ts")
+    info = info if isinstance(info, dict) else dict(zip(info[::2], info[1::2]))
+    assert (int(info[b"firstTimestamp"]), int(info[b"lastTimestamp"])) == (5, 30)  # KiviDB replies with strings
+
+
+def test_series_after_deleting_samples(r: ClientType):
+    r.ts().create("ts", duplicate_policy="last")
+    for timestamp in (10, 20, 30, 40):
+        r.ts().add("ts", timestamp, timestamp)
+    assert r.ts().delete("ts", 40, 50) == 1
+    assert tuple(r.ts().get("ts")) == (30, 30)
+    assert r.ts().delete("ts", 10, 10) == 1
+    r.ts().add("ts", 20, 9)
+    assert _range(r, "ts", "-", "+") == [(20, 9), (30, 30)]
+    r.ts().incrby("ts", 1, timestamp=35)
+    assert _range(r, "ts", "-", "+") == [(20, 9), (30, 30), (35, 31)]
+
+
+def test_duplicate_policy_sum_and_case(r: ClientType):
+    r.ts().create("ts", duplicate_policy="SUM")
+    r.ts().add("ts", 1, 5)
+    r.ts().add("ts", 1, 7)
+    assert _range(r, "ts", "-", "+") == [(1, 12)]
+    raw_command(r, "TS.ADD", "ts", 1, 3, "ON_DUPLICATE", "MAX")
+    assert _range(r, "ts", "-", "+") == [(1, 12)]
+    raw_command(r, "TS.ADD", "ts", 1, 3, "ON_DUPLICATE", "min")
+    assert _range(r, "ts", "-", "+") == [(1, 3)]
+
+
+def test_filter_by_value_zero(r: ClientType):
+    for timestamp, value in ((1, -5), (2, 0), (3, 5)):
+        r.ts().add("ts", timestamp, value)
+    assert _range(r, "ts", "-", "+", "FILTER_BY_VALUE", 0, 10) == [(2, 0), (3, 5)]
+    assert _range(r, "ts", "-", "+", "FILTER_BY_VALUE", -10, 0) == [(1, -5), (2, 0)]

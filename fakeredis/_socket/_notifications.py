@@ -2,17 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 import re
-from collections.abc import Iterable, Sequence
-from typing import Any
+from collections.abc import Sequence
 
 from fakeredis._core import CommandItem
-from fakeredis._helpers import compile_pattern
 from fakeredis.commands_mixins._mixin_base import CommandsMixinBase
 from fakeredis.model import Hash
-
-LOGGER = logging.getLogger("fakeredis")
 
 # Commands whose keyspace event is not named after the command.
 KEYSPACE_EVENT_NAMES = {
@@ -60,45 +55,15 @@ class NotificationsMixin(CommandsMixinBase):
     def add_key_event(self, event: bytes, key: bytes) -> None:
         self._key_events.append((event, key))
 
-    def _publish_to_channel(
-        self, channel: bytes, message: bytes, pattern_regex: dict[bytes, re.Pattern[bytes]]
-    ) -> None:
-        msg = [b"message", channel, message]
-        subs: Iterable[Any] = self._server.subscribers.get(channel, set())
-        for sock in subs:
-            sock.put_push(msg)
-
-        for pattern, regex in pattern_regex.items():
-            if regex.match(channel):
-                pmsg = [b"pmessage", pattern, channel, message]
-                for sock in self._server.psubscribers[pattern]:
-                    sock.put_push(pmsg)
-
     def _keyspace_notifications(self, command_items: list[CommandItem], event: bytes) -> None:
         """Send keyspace notifications"""
-        # This runs after every command, so leave before building anything when nobody can be listening or nothing was
-        # written.
+        # This runs after every command, so leave before building anything when nobody can be listening.
         if not self._server.subscribers and not self._server.psubscribers:
             return
-        command_items = [command_item for command_item in command_items if command_item.is_modified]
-        if not command_items:
-            return
         event = KEYSPACE_EVENT_NAMES.get(event, event)
-        pattern_regex: dict[bytes, re.Pattern[bytes]] = {
-            pattern: compile_pattern(pattern) for pattern in self._server.psubscribers
-        }
-        keyspace_channel_prefix: bytes = f"__keyspace@{self._db_num}__:".encode()
-        keyevent_channel: bytes = f"__keyevent@{self._db_num}__:".encode() + event
         for command_item in command_items:
-            try:
-                keyspace_channel = keyspace_channel_prefix + command_item.key
-
-                for channel, message in [(keyspace_channel, event), (keyevent_channel, command_item.key)]:
-                    self._publish_to_channel(channel, message, pattern_regex)
-            except Exception as e:
-                LOGGER.error(
-                    f"Error sending keyspace notification for event `{event.decode()}` on key {command_item.key.decode()}: {e}"
-                )
+            if command_item.is_modified:
+                self._server.publish_key_event(self._db_num, event, command_item.key)
 
     def add_subkey_event(self, event: bytes, key: bytes, subkeys: Sequence[bytes]) -> None:
         """Record a subkey (e.g. hash field) event, to be published once the current command finishes."""
@@ -124,30 +89,18 @@ class NotificationsMixin(CommandsMixinBase):
             return
         if not any(flag in config_flags for flag in (b"S", b"T", b"I", b"V")):
             return
-        pattern_regex: dict[bytes, re.Pattern[bytes]] = {
-            pattern: compile_pattern(pattern) for pattern in self._server.psubscribers
-        }
         db_num = str(self._db_num).encode()
+        publish = self._server.publish
         for event, key, subkeys in events:
-            try:
-                subkeys_payload = b",".join(b"%d:%s" % (len(subkey), subkey) for subkey in subkeys)
-                # Events containing `|` are skipped for the channels using `|` as a delimiter, and keys containing `\n`
-                # for the channel using `\n` as a delimiter.
-                if b"S" in config_flags and b"|" not in event:
-                    channel = b"__subkeyspace@%s__:%s" % (db_num, key)
-                    self._publish_to_channel(channel, event + b"|" + subkeys_payload, pattern_regex)
-                if b"T" in config_flags:
-                    channel = b"__subkeyevent@%s__:%s" % (db_num, event)
-                    message = b"%d:%s|%s" % (len(key), key, subkeys_payload)
-                    self._publish_to_channel(channel, message, pattern_regex)
-                if b"I" in config_flags and b"\n" not in key:
-                    for subkey in subkeys:
-                        channel = b"__subkeyspaceitem@%s__:%s\n%s" % (db_num, key, subkey)
-                        self._publish_to_channel(channel, event, pattern_regex)
-                if b"V" in config_flags and b"|" not in event:
-                    channel = b"__subkeyspaceevent@%s__:%s|%s" % (db_num, event, key)
-                    self._publish_to_channel(channel, subkeys_payload, pattern_regex)
-            except Exception as e:
-                LOGGER.error(
-                    f"Error sending subkey notification for event `{event.decode()}` on key {key.decode()}: {e}"
-                )
+            subkeys_payload = b",".join(b"%d:%s" % (len(subkey), subkey) for subkey in subkeys)
+            # Events containing `|` are skipped for the channels using `|` as a delimiter, and keys containing `\n` for
+            # the channel using `\n` as a delimiter.
+            if b"S" in config_flags and b"|" not in event:
+                publish(b"__subkeyspace@%s__:%s" % (db_num, key), event + b"|" + subkeys_payload)
+            if b"T" in config_flags:
+                publish(b"__subkeyevent@%s__:%s" % (db_num, event), b"%d:%s|%s" % (len(key), key, subkeys_payload))
+            if b"I" in config_flags and b"\n" not in key:
+                for subkey in subkeys:
+                    publish(b"__subkeyspaceitem@%s__:%s\n%s" % (db_num, key, subkey), event)
+            if b"V" in config_flags and b"|" not in event:
+                publish(b"__subkeyspaceevent@%s__:%s|%s" % (db_num, event, key), subkeys_payload)
